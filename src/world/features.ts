@@ -91,6 +91,35 @@ export const AREA_COLOURS: Readonly<Record<AreaKind, number>> = {
   [AreaKind.Parking]: 0x8d8a85,
 };
 
+/** Which street-prop model a placement refers to. Order is part of the tile protocol. */
+export const PropKind = {
+  PersonA: 0,
+  PersonB: 1,
+  PersonC: 2,
+  PersonD: 3,
+  Rickshaw: 4,
+  TreeSmall: 5,
+  TreeLarge: 6,
+} as const;
+
+export type PropKind = (typeof PropKind)[keyof typeof PropKind];
+
+/** Object names in `props.glb`, indexed by {@link PropKind}. */
+export const PROP_MODEL_NAMES: readonly string[] = [
+  'person_0',
+  'person_1',
+  'person_2',
+  'person_3',
+  'rickshaw',
+  'tree_0',
+  'tree_1',
+];
+
+export const PROP_KIND_COUNT = PROP_MODEL_NAMES.length;
+
+/** Floats per placement: kind, x, z, rotation about y, scale. */
+export const PLACEMENT_STRIDE = 5;
+
 export const WaterKind = {
   /** The Sabarmati and its riverfront channel. */
   River: 0,

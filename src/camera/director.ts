@@ -18,10 +18,10 @@ const APPROACH_SECONDS = 9;
 
 /** Chase rig offsets, in metres. */
 const CHASE = {
-  behind: 6.4,
-  height: 2.75,
-  lookAhead: 9,
-  lookHeight: 1.3,
+  behind: 3.7,
+  height: 1.85,
+  lookAhead: 7.5,
+  lookHeight: 1.45,
   /** Position smoothing per second; higher snaps tighter to the bike. */
   response: 4.5,
 } as const;

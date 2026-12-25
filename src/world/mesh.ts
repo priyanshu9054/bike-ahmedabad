@@ -11,6 +11,7 @@ import {
   AREA_COLOURS,
   AreaKind,
   BUILDING_COLOURS,
+  PropKind,
   ROAD_COLOURS,
   WATER_COLOURS,
   type BuildingKind,
@@ -40,8 +41,6 @@ export interface TileGeometry {
   readonly buildings: GeometryBuffers;
   readonly roads: GeometryBuffers;
   readonly areas: GeometryBuffers;
-  /** Trees and people: everything scattered rather than mapped. */
-  readonly props: GeometryBuffers;
 }
 
 /**
@@ -534,16 +533,13 @@ function addArea(soup: SoupBuilder, area: Area): void {
 }
 
 /**
- * Street life: trees in the open ground, people along the pavements.
+ * Street life: trees in the open ground, people and rickshaws on the streets.
  *
- * Both are scattered from data the tile already carries — park outlines and
- * road centrelines — rather than shipped as extra features, so they cost no
- * bytes and no format change. Placement is hashed from position, so the same
- * tree stands in the same spot on every load and across every reload.
- *
- * They are built low-poly and untextured on purpose: at bike speed what reads
- * is a canopy breaking the skyline and a figure standing at the kerb, and
- * neither survives being drawn as a flat card.
+ * Placements only. The models themselves are built in Blender and drawn as
+ * instanced meshes (see `world/props.ts`), so all a tile has to decide is
+ * what stands where. Positions are hashed from the ground they stand on, so
+ * the same person is in the same doorway on every load, and nothing has to be
+ * stored for any of it.
  */
 
 /** Roughly one tree per this much park, in square metres. */
@@ -558,139 +554,23 @@ const PEOPLE_CHANCE = 0.5;
 /** Nobody is placed on a road wider than this; those are not for walking. */
 const MAX_PEOPLE_ROAD_WIDTH_M = 18;
 
-const TRUNK_COLOUR = 0x6b5440;
-
-/** Neem and peepal, the trees that actually line these streets. */
-const CANOPY_COLOURS = [0x4f6f3a, 0x5c7b42, 0x44632f, 0x68854d] as const;
-
-/** Clothes, roughly the range you would see on an Ahmedabad street. */
-const CLOTH_COLOURS = [
-  0xb8432e, 0x2f4f7a, 0xd9a441, 0x3f6b4f, 0x8c3f6b, 0xcfc4b0, 0x45484f,
-] as const;
-
-const SKIN_COLOUR = 0x8d5a3b;
-
-/**
- * Auto-rickshaw livery: black body, yellow-green canopy. Nothing says
- * Ahmedabad on sight faster than a row of these parked at a kerb.
- */
-const RICKSHAW_BODY = 0x1f1f23;
-const RICKSHAW_CANOPY = 0xc8d44a;
-
 /** Metres of road between parked rickshaws, before the dice. */
 const RICKSHAW_SPACING_M = 47;
 
 /** Lanes too narrow for one; they stay on the wider streets. */
 const MIN_RICKSHAW_ROAD_WIDTH_M = 6;
 
-/** One upright box, used for every part of a tree or a person. */
-function addBox(
-  soup: SoupBuilder,
-  cx: number,
-  cz: number,
-  halfX: number,
-  halfZ: number,
-  bottom: number,
-  top: number,
-  colour: number,
-  shade: number,
-): void {
-  const [r, g, b] = unpackColour(colour);
-  const x0 = cx - halfX;
-  const x1 = cx + halfX;
-  const z0 = cz - halfZ;
-  const z1 = cz + halfZ;
+/** Collects placements as `kind, x, z, rotation, scale`. */
+class PlacementList {
+  private readonly values: number[] = [];
 
-  const side = (
-    ax: number,
-    az: number,
-    bx: number,
-    bz: number,
-    nx: number,
-    nz: number,
-    face: number,
-  ): void => {
-    // Wound so the face points along its own normal: a box built the other
-    // way round is entirely invisible, being all back faces.
-    // prettier-ignore
-    soup.addShadedTriangle(
-      ax, bottom, az, bx, top, bz, bx, bottom, bz,
-      nx, 0, nz, r, g, b, face * shade, face, face * shade,
-    );
-    // prettier-ignore
-    soup.addShadedTriangle(
-      ax, bottom, az, ax, top, az, bx, top, bz,
-      nx, 0, nz, r, g, b, face * shade, face, face,
-    );
-  };
+  add(kind: number, x: number, z: number, rotation: number, scale: number): void {
+    this.values.push(kind, x, z, rotation, scale);
+  }
 
-  // Four walls, each with its own flat tone so the form reads without a light.
-  side(x0, z0, x1, z0, 0, -1, 1);
-  side(x1, z0, x1, z1, 1, 0, 0.92);
-  side(x1, z1, x0, z1, 0, 1, 0.84);
-  side(x0, z1, x0, z0, -1, 0, 0.92);
-
-  // Cap, wound to face the sky.
-  // prettier-ignore
-  soup.addTriangle(x0, top, z0, x1, top, z1, x1, top, z0, 0, 1, 0, r, g, b);
-  // prettier-ignore
-  soup.addTriangle(x0, top, z0, x0, top, z1, x1, top, z1, 0, 1, 0, r, g, b);
-}
-
-/** A trunk with a stepped canopy above it. */
-function addTree(soup: SoupBuilder, x: number, z: number, seed: number): void {
-  const scale = 0.75 + hash(x, z, seed) * 0.7;
-  const trunkTop = 2.2 * scale;
-  const canopyTop = trunkTop + 3.4 * scale;
-  const spread = 2.1 * scale;
-  const colour =
-    CANOPY_COLOURS[Math.floor(hash(x, z, seed + 1) * CANOPY_COLOURS.length)] ?? CANOPY_COLOURS[0];
-
-  addBox(soup, x, z, 0.16 * scale, 0.16 * scale, 0, trunkTop, TRUNK_COLOUR, 0.8);
-  // Two offset tiers read as a canopy from below without costing much.
-  addBox(soup, x, z, spread, spread, trunkTop - 0.4 * scale, canopyTop - 1.1 * scale, colour, 0.78);
-  addBox(
-    soup,
-    x,
-    z,
-    spread * 0.62,
-    spread * 0.62,
-    canopyTop - 1.3 * scale,
-    canopyTop,
-    colour,
-    0.78,
-  );
-}
-
-/** A standing figure: legs, torso, head. */
-function addPerson(soup: SoupBuilder, x: number, z: number, seed: number): void {
-  const scale = 0.92 + hash(x, z, seed) * 0.2;
-  const cloth =
-    CLOTH_COLOURS[Math.floor(hash(x, z, seed + 2) * CLOTH_COLOURS.length)] ?? CLOTH_COLOURS[0];
-
-  addBox(soup, x, z, 0.14, 0.11, 0, 0.82 * scale, 0x3a3a42, 0.82);
-  addBox(soup, x, z, 0.2, 0.13, 0.78 * scale, 1.42 * scale, cloth, 0.82);
-  addBox(soup, x, z, 0.11, 0.1, 1.42 * scale, 1.68 * scale, SKIN_COLOUR, 0.85);
-}
-
-/** A parked auto-rickshaw, aligned to the kerb it stands at. */
-function addRickshaw(
-  soup: SoupBuilder,
-  x: number,
-  z: number,
-  dirX: number,
-  dirZ: number,
-  seed: number,
-): void {
-  // Long axis along the kerb, so the footprint follows the street.
-  const halfLength = 1.25;
-  const halfWidth = 0.62;
-  const halfX = Math.abs(dirX) * halfLength + Math.abs(dirZ) * halfWidth;
-  const halfZ = Math.abs(dirZ) * halfLength + Math.abs(dirX) * halfWidth;
-
-  const tint = 0.92 + hash(x, z, seed) * 0.16;
-  addBox(soup, x, z, halfX, halfZ, 0.12, 1.05, RICKSHAW_BODY, 0.86);
-  addBox(soup, x, z, halfX * 0.92, halfZ * 0.92, 1.05, 1.82 * tint, RICKSHAW_CANOPY, 0.84);
+  build(): Float32Array {
+    return new Float32Array(this.values);
+  }
 }
 
 /** True when a point is inside a closed ring. */
@@ -706,11 +586,10 @@ function ringContains(ring: readonly GroundPoint[], x: number, z: number): boole
 }
 
 /** Scatter trees through a tile's parks and open ground. */
-function addAreaTrees(soup: SoupBuilder, area: Area): void {
+function placeAreaTrees(out: PlacementList, area: Area): void {
   const kind = area.kind as AreaKind;
-  if (kind !== AreaKind.Park && kind !== AreaKind.Grass && kind !== AreaKind.Pitch) return;
-  // A pitch is for playing on; trees go round its edge, not across it.
-  if (kind === AreaKind.Pitch) return;
+  // A pitch is for playing on, so it stays clear.
+  if (kind !== AreaKind.Park && kind !== AreaKind.Grass) return;
 
   const ring = area.outline;
   let minX = Infinity;
@@ -732,7 +611,15 @@ function addAreaTrees(soup: SoupBuilder, area: Area): void {
       const pz = z + hash(x, z, 4) * step;
       if (hash(x, z, 5) > 0.72) continue;
       if (!ringContains(ring, px, pz)) continue;
-      addTree(soup, px, pz, 6);
+
+      const large = hash(px, pz, 6) > 0.55;
+      out.add(
+        large ? PropKind.TreeLarge : PropKind.TreeSmall,
+        px,
+        pz,
+        hash(px, pz, 7) * Math.PI * 2,
+        0.82 + hash(px, pz, 8) * 0.45,
+      );
     }
   }
 }
@@ -745,7 +632,7 @@ function addAreaTrees(soup: SoupBuilder, area: Area): void {
  * people per segment and then jittering them puts almost every one outside the
  * segment it belongs to, and the street comes out empty.
  */
-function addRoadPeople(soup: SoupBuilder, road: Road): void {
+function placeRoadPeople(out: PlacementList, road: Road): void {
   if (road.width > MAX_PEOPLE_ROAD_WIDTH_M) return;
 
   const line = road.centreline;
@@ -766,18 +653,28 @@ function addRoadPeople(soup: SoupBuilder, road: Road): void {
 
     const dirX = (b.x - a.x) / length;
     const dirZ = (b.z - a.z) / length;
+    // Heading of the street, which is roughly where a person faces.
+    const along = Math.atan2(dirX, -dirZ);
 
     while (nextAt < travelled + length) {
-      const along = nextAt - travelled;
-      const x = a.x + dirX * along;
-      const z = a.z + dirZ * along;
+      const at = nextAt - travelled;
+      const x = a.x + dirX * at;
+      const z = a.z + dirZ * at;
 
       for (const side of [1, -1]) {
         if (hash(x, z, side === 1 ? 7 : 8) > PEOPLE_CHANCE) continue;
 
         // Vary how far from the kerb they stand, so the row is not a queue.
         const sway = (hash(x, side, 10) - 0.5) * 1.3;
-        addPerson(soup, x + dirZ * (offset + sway) * side, z - dirX * (offset + sway) * side, 12);
+        const who = Math.floor(hash(x, z, 11) * 4) % 4;
+
+        out.add(
+          who,
+          x + dirZ * (offset + sway) * side,
+          z - dirX * (offset + sway) * side,
+          along + (hash(x, side, 12) - 0.5) * 2.4,
+          1,
+        );
       }
 
       nextAt += PEOPLE_SPACING_M;
@@ -788,13 +685,13 @@ function addRoadPeople(soup: SoupBuilder, road: Road): void {
 }
 
 /** Park auto-rickshaws along the kerbs of the wider streets. */
-function addRoadRickshaws(soup: SoupBuilder, road: Road): void {
+function placeRoadRickshaws(out: PlacementList, road: Road): void {
   if (road.width < MIN_RICKSHAW_ROAD_WIDTH_M || road.width > MAX_PEOPLE_ROAD_WIDTH_M) return;
 
   const line = road.centreline;
   if (line.length < 2) return;
 
-  const offset = road.width / 2 - 0.9;
+  const offset = road.width / 2 - 1.1;
 
   let travelled = 0;
   let nextAt = RICKSHAW_SPACING_M * hash(line[0]?.x ?? 0, line[0]?.z ?? 0, 15);
@@ -809,15 +706,23 @@ function addRoadRickshaws(soup: SoupBuilder, road: Road): void {
 
     const dirX = (b.x - a.x) / length;
     const dirZ = (b.z - a.z) / length;
+    const along = Math.atan2(dirX, -dirZ);
 
     while (nextAt < travelled + length) {
-      const along = nextAt - travelled;
-      const x = a.x + dirX * along;
-      const z = a.z + dirZ * along;
+      const at = nextAt - travelled;
+      const x = a.x + dirX * at;
+      const z = a.z + dirZ * at;
 
       const side = hash(x, z, 16) > 0.5 ? 1 : -1;
       if (hash(x, z, 17) < 0.62) {
-        addRickshaw(soup, x + dirZ * offset * side, z - dirX * offset * side, dirX, dirZ, 18);
+        out.add(
+          PropKind.Rickshaw,
+          x + dirZ * offset * side,
+          z - dirX * offset * side,
+          // Parked nose-in with the traffic, give or take.
+          along + (side === 1 ? 0 : Math.PI) + (hash(x, side, 18) - 0.5) * 0.3,
+          1,
+        );
       }
 
       nextAt += RICKSHAW_SPACING_M;
@@ -825,6 +730,17 @@ function addRoadRickshaws(soup: SoupBuilder, road: Road): void {
 
     travelled += length;
   }
+}
+
+/** Everything a tile wants standing on it, as flat placement records. */
+export function buildTileProps(tile: TileData): Float32Array {
+  const out = new PlacementList();
+  for (const area of tile.areas) placeAreaTrees(out, area);
+  for (const road of tile.roads) {
+    placeRoadPeople(out, road);
+    placeRoadRickshaws(out, road);
+  }
+  return out.build();
 }
 
 /** Build the single mesh covering every water body in the city. */
@@ -845,17 +761,5 @@ export function buildTileGeometry(tile: TileData): TileGeometry {
   const areas = new SoupBuilder();
   for (const area of tile.areas) addArea(areas, area);
 
-  const props = new SoupBuilder();
-  for (const area of tile.areas) addAreaTrees(props, area);
-  for (const road of tile.roads) {
-    addRoadPeople(props, road);
-    addRoadRickshaws(props, road);
-  }
-
-  return {
-    buildings: buildings.build(),
-    roads: roads.build(),
-    areas: areas.build(),
-    props: props.build(),
-  };
+  return { buildings: buildings.build(), roads: roads.build(), areas: areas.build() };
 }

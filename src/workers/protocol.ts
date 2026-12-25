@@ -22,7 +22,11 @@ export interface BuildTileResponse {
   readonly buildings: GeometryBuffers;
   readonly roads: GeometryBuffers;
   readonly areas: GeometryBuffers;
-  readonly props: GeometryBuffers;
+  /**
+   * Street furniture as placements rather than geometry: five floats each —
+   * kind, x, z, rotation, scale — drawn later as instanced models.
+   */
+  readonly props: Float32Array;
   /**
    * Axis-aligned footprint bounds, four floats per building
    * (`minX, minZ, maxX, maxZ`), used for collision without re-reading the tile.
@@ -55,10 +59,7 @@ export function transferablesOf(response: WorkerResponse): Transferable[] {
     response.areas.normals.buffer,
     response.areas.colors.buffer,
     response.areas.uvs.buffer,
-    response.props.positions.buffer,
-    response.props.normals.buffer,
-    response.props.colors.buffer,
-    response.props.uvs.buffer,
+    response.props.buffer,
     response.obstacles.buffer,
   ] as Transferable[];
 }

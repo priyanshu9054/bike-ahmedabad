@@ -12,8 +12,13 @@
 import {
   BufferAttribute,
   BufferGeometry,
+  InstancedMesh,
+  Matrix4,
   Mesh,
   MeshStandardMaterial,
+  Quaternion,
+  Vector3,
+  type BufferGeometry as Geometry,
   type Material,
   type Object3D,
 } from 'three';
@@ -22,6 +27,8 @@ import { TILE_SIZE_M } from '@/config/city';
 import type { GroundPoint } from '@/world/geo';
 import type { GeometryBuffers } from '@/world/mesh';
 import { facadeTexture, groundTexture, roadTexture } from '@/world/textures';
+import { PLACEMENT_STRIDE, PROP_KIND_COUNT } from '@/world/features';
+import type { ActorPlacement } from '@/world/crowd';
 import {
   isInsideGrid,
   tileKey,
@@ -45,7 +52,10 @@ interface LoadedTile {
   readonly buildings: Mesh | undefined;
   readonly roads: Mesh | undefined;
   readonly areas: Mesh | undefined;
-  readonly props: Mesh | undefined;
+  /** One instanced mesh per prop kind present on this tile. */
+  readonly props: readonly InstancedMesh[];
+  /** The raw placements, kept so authored actors can be spawned from them. */
+  readonly placements: Float32Array;
   /** Footprint bounds, four floats per building. */
   readonly obstacles: Float32Array;
 }
@@ -115,6 +125,20 @@ export class CityStreamer {
     metalness: 0,
   });
 
+  /** Model geometry by prop kind, once the glTF has arrived. */
+  private propGeometries: readonly (Geometry | undefined)[] = [];
+
+  /** Placements held back because the models had not loaded yet. */
+  private readonly pendingProps = new Map<string, Float32Array>();
+
+  /**
+   * Prop kinds drawn by someone else — an authored, animated model rather
+   * than the low-poly stand-in. The streamer skips instancing these so a
+   * person is never drawn twice, once walking and once standing inside
+   * themselves.
+   */
+  private authoredKinds: ReadonlySet<number> = new Set();
+
   private disposed = false;
 
   /**
@@ -181,6 +205,144 @@ export class CityStreamer {
       if (tile !== undefined && tile.obstacles.length > 0) nearby.push(tile.obstacles);
     }
     return nearby;
+  }
+
+  /**
+   * Hand the streamer its prop models.
+   *
+   * Tiles stream in before a 94 kB glTF can land, so any placements that
+   * arrived in the meantime are instanced now rather than lost.
+   */
+  setPropGeometries(geometries: readonly (Geometry | undefined)[]): void {
+    this.propGeometries = geometries;
+    if (this.disposed) return;
+
+    for (const [key, placements] of this.pendingProps) {
+      const tile = this.loaded.get(key);
+      if (tile === undefined) continue;
+      const props = this.instanceProps(placements);
+      for (const mesh of props) this.root.add(mesh);
+      this.loaded.set(key, { ...tile, props });
+    }
+    this.pendingProps.clear();
+  }
+
+  /**
+   * Turn one tile's placements into an instanced mesh per kind.
+   *
+   * A mesh per kind per tile rather than one pool for the whole city: tiles
+   * come and go constantly, and rebuilding a shared pool on every load costs
+   * more than the handful of extra draw calls this spends.
+   */
+  private instanceProps(placements: Float32Array): InstancedMesh[] {
+    if (this.propGeometries.length === 0 || placements.length === 0) return [];
+
+    const counts = new Array<number>(PROP_KIND_COUNT).fill(0);
+    for (let at = 0; at + PLACEMENT_STRIDE - 1 < placements.length; at += PLACEMENT_STRIDE) {
+      const kind = placements[at] ?? -1;
+      if (kind >= 0 && kind < PROP_KIND_COUNT) counts[kind] = (counts[kind] ?? 0) + 1;
+    }
+
+    const meshes: InstancedMesh[] = [];
+    const written = new Array<number>(PROP_KIND_COUNT).fill(0);
+
+    for (let kind = 0; kind < PROP_KIND_COUNT; kind++) {
+      const count = counts[kind] ?? 0;
+      const geometry = this.propGeometries[kind];
+      if (count === 0 || geometry === undefined || this.authoredKinds.has(kind)) continue;
+
+      const mesh = new InstancedMesh(geometry, this.propMaterial, count);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      meshes[kind] = mesh;
+    }
+
+    const matrix = new Matrix4();
+    const position = new Vector3();
+    const rotation = new Quaternion();
+    const scale = new Vector3();
+    const up = new Vector3(0, 1, 0);
+
+    for (let at = 0; at + PLACEMENT_STRIDE - 1 < placements.length; at += PLACEMENT_STRIDE) {
+      const kind = placements[at] ?? -1;
+      const mesh = meshes[kind];
+      if (mesh === undefined) continue;
+
+      position.set(placements[at + 1] ?? 0, 0, placements[at + 2] ?? 0);
+      rotation.setFromAxisAngle(up, placements[at + 3] ?? 0);
+      const size = placements[at + 4] ?? 1;
+      scale.set(size, size, size);
+
+      matrix.compose(position, rotation, scale);
+      const index = written[kind] ?? 0;
+      mesh.setMatrixAt(index, matrix);
+      written[kind] = index + 1;
+    }
+
+    const built = meshes.filter((mesh): mesh is InstancedMesh => mesh !== undefined);
+    for (const mesh of built) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    }
+    return built;
+  }
+
+  /**
+   * Say which prop kinds an authored model has taken over.
+   *
+   * Tiles already on screen are rebuilt, so the stand-ins for those kinds go
+   * as soon as the real model lands rather than at the next tile load.
+   */
+  setAuthoredKinds(kinds: ReadonlySet<number>): void {
+    this.authoredKinds = kinds;
+    if (this.disposed) return;
+
+    for (const [key, tile] of this.loaded) {
+      for (const mesh of tile.props) {
+        this.root.remove(mesh);
+        mesh.dispose();
+      }
+      const props = this.instanceProps(tile.placements);
+      for (const mesh of props) this.root.add(mesh);
+      this.loaded.set(key, { ...tile, props });
+    }
+  }
+
+  /**
+   * Placements of the given kinds within `radius` of a point.
+   *
+   * Walked per call rather than indexed: an actor budget of a few dozen means
+   * this runs over a few thousand placements a frame at most, which is far
+   * cheaper than keeping a spatial index in step with a streaming city.
+   */
+  placementsNear(
+    kinds: ReadonlySet<number>,
+    centre: GroundPoint,
+    radius: number,
+  ): ActorPlacement[] {
+    const found: ActorPlacement[] = [];
+    const limit = radius * radius;
+
+    for (const id of tilesWithin(centre, radius)) {
+      const tile = this.loaded.get(tileKey(id));
+      if (tile === undefined) continue;
+
+      const placements = tile.placements;
+      for (let at = 0; at + PLACEMENT_STRIDE - 1 < placements.length; at += PLACEMENT_STRIDE) {
+        const kind = placements[at] ?? -1;
+        if (!kinds.has(kind)) continue;
+
+        const x = placements[at + 1] ?? 0;
+        const z = placements[at + 2] ?? 0;
+        const dx = x - centre.x;
+        const dz = z - centre.z;
+        if (dx * dx + dz * dz > limit) continue;
+
+        found.push({ x, z, rotation: placements[at + 3] ?? 0, scale: placements[at + 4] ?? 1 });
+      }
+    }
+
+    return found;
   }
 
   stats(): StreamerStats {
@@ -251,11 +413,26 @@ export class CityStreamer {
       const buildings = makeMesh(response.buildings, this.buildingMaterial, true);
       const roads = makeMesh(response.roads, this.roadMaterial, false);
       const areas = makeMesh(response.areas, this.areaMaterial, false);
-      const props = makeMesh(response.props, this.propMaterial, true);
-      for (const mesh of [buildings, roads, areas, props]) {
+      for (const mesh of [buildings, roads, areas]) {
         if (mesh !== undefined) this.root.add(mesh);
       }
-      this.loaded.set(key, { buildings, roads, areas, props, obstacles: response.obstacles });
+
+      const props = this.instanceProps(response.props);
+      for (const mesh of props) this.root.add(mesh);
+
+      if (props.length === 0 && response.props.length > 0) {
+        // Models still in flight; replay this tile's placements once they land.
+        this.pendingProps.set(key, response.props);
+      }
+
+      this.loaded.set(key, {
+        buildings,
+        roads,
+        areas,
+        props,
+        placements: response.props,
+        obstacles: response.obstacles,
+      });
     }
 
     this.releaseWorker(worker);
@@ -267,10 +444,17 @@ export class CityStreamer {
   }
 
   private disposeTile(tile: LoadedTile): void {
-    for (const mesh of [tile.buildings, tile.roads, tile.areas, tile.props]) {
+    for (const mesh of [tile.buildings, tile.roads, tile.areas]) {
       if (mesh === undefined) continue;
       this.root.remove(mesh);
       mesh.geometry.dispose();
+    }
+
+    // Instanced props share their geometry with every other tile, so only the
+    // instance buffers go.
+    for (const mesh of tile.props) {
+      this.root.remove(mesh);
+      mesh.dispose();
     }
   }
 }

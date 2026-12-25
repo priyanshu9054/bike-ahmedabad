@@ -6,7 +6,7 @@
  * request in, one reply out.
  */
 
-import { buildTileGeometry } from '@/world/mesh';
+import { buildTileGeometry, buildTileProps } from '@/world/mesh';
 import { decodeTile, type TileData } from '@/world/tiles';
 import { transferablesOf, type WorkerRequest, type WorkerResponse } from '@/workers/protocol';
 
@@ -68,7 +68,7 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
       buildings: geometry.buildings,
       roads: geometry.roads,
       areas: geometry.areas,
-      props: geometry.props,
+      props: buildTileProps(tile),
       obstacles: obstaclesOf(tile),
     };
   } catch (error) {

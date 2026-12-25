@@ -23,6 +23,10 @@ import { project } from '@/world/geo';
 import { Environment } from '@/world/environment';
 import { buildWaterGeometry } from '@/world/mesh';
 import { CityStreamer } from '@/world/streamer';
+import { Crowd } from '@/world/crowd';
+import { PropKind } from '@/world/features';
+import { loadModel, ModelName } from '@/world/models';
+import { loadPropGeometries } from '@/world/props';
 import { loadWater } from '@/world/water';
 import { Hud } from '@/ui/hud';
 import { Intro } from '@/ui/intro';
@@ -31,6 +35,9 @@ import { Intro } from '@/ui/intro';
 interface CityManifest {
   readonly tiles: readonly string[];
 }
+
+/** How far out placements are gathered for the animated crowd. */
+const CROWD_RADIUS_M = 70;
 
 /** Heading the rider starts on: south, along the riverfront promenade. */
 const SPAWN_HEADING = 2.96;
@@ -128,6 +135,50 @@ async function boot(): Promise<void> {
   const streamer = new CityStreamer(city, tiles);
   streamer.update(bike);
 
+  // The models are decoration: a failure here costs street furniture, not the
+  // ride, so the city streams on regardless.
+  void loadPropGeometries()
+    .then((geometries) => {
+      streamer.setPropGeometries(geometries);
+    })
+    .catch((error: unknown) => {
+      console.warn('street props unavailable:', error);
+    });
+
+  /**
+   * Authored models, if any are present.
+   *
+   * Each one that loads takes over its prop kinds from the low-poly
+   * stand-ins; each one that is missing leaves them exactly as they are, with
+   * a warning. Nothing here is on the critical path to riding.
+   */
+  const crowds: Crowd[] = [];
+  const authored = new Set<number>();
+
+  const adopt = (model: Awaited<ReturnType<typeof loadModel>>, kinds: readonly number[]): void => {
+    if (model === undefined) return;
+    const crowd = new Crowd(model);
+    crowd.kinds = new Set(kinds);
+    scene.add(crowd.object);
+    crowds.push(crowd);
+    for (const kind of kinds) authored.add(kind);
+  };
+
+  void Promise.all([
+    loadModel(ModelName.Pedestrian),
+    loadModel(ModelName.Rickshaw),
+    loadModel(ModelName.Car),
+    loadModel(ModelName.Rider),
+  ]).then(([pedestrian, rickshawModel, car, riderModel]) => {
+    adopt(pedestrian, [PropKind.PersonA, PropKind.PersonB, PropKind.PersonC, PropKind.PersonD]);
+    adopt(rickshawModel, [PropKind.Rickshaw]);
+    // Cars have no placement kind of their own yet; when they do, this is
+    // where they join.
+    void car;
+    if (riderModel !== undefined) rider.useModel(riderModel);
+    if (authored.size > 0) streamer.setAuthoredKinds(authored);
+  });
+
   const loop = new GameLoop({
     update: (dt) => {
       const input = controls.sample();
@@ -146,6 +197,10 @@ async function boot(): Promise<void> {
 
       streamer.update(bike);
       environment.follow(camera);
+
+      for (const crowd of crowds) {
+        crowd.update(streamer.placementsNear(crowd.kinds, bike, CROWD_RADIUS_M), bike, dt);
+      }
 
       intro.setProgress(director.approachProgress());
       if (!intro.isDismissed() && (controls.hasEngaged() || director.approachProgress() >= 0.92)) {

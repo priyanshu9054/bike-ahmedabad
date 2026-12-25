@@ -8,6 +8,7 @@
  */
 
 import {
+  AnimationMixer,
   BoxGeometry,
   CapsuleGeometry,
   CylinderGeometry,
@@ -17,6 +18,8 @@ import {
   TorusGeometry,
   type Object3D,
 } from 'three';
+
+import type { LoadedModel } from '@/world/models';
 
 import { type BikeState } from '@/bike/physics';
 
@@ -42,6 +45,8 @@ export class Rider {
   readonly object = new Group();
 
   private readonly lean = new Group();
+  /** Every primitive part, so an authored model can switch the lot off. */
+  private readonly primitives = new Group();
   private readonly frontWheel = new Group();
   private readonly rearWheel: Mesh;
   private readonly frontWheelMesh: Mesh;
@@ -49,34 +54,39 @@ export class Rider {
 
   private rollAngle = 0;
 
+  /** Set once an authored rider model replaces the primitives. */
+  private mixer: AnimationMixer | undefined;
+  private modelRoot: Object3D | undefined;
+
   constructor() {
     this.object.add(this.lean);
+    this.lean.add(this.primitives);
 
     // Rear wheel sits behind the bottom bracket.
     this.rearWheel = wheel();
     this.rearWheel.position.set(0, WHEEL_RADIUS_M, 0.52);
-    this.lean.add(this.rearWheel);
+    this.primitives.add(this.rearWheel);
 
     // Front wheel hangs off a steering group so the bars can turn with it.
     this.frontWheelMesh = wheel();
     this.frontWheelMesh.position.y = WHEEL_RADIUS_M;
     this.frontWheel.position.set(0, 0, -0.53);
     this.frontWheel.add(this.frontWheelMesh);
-    this.lean.add(this.frontWheel);
+    this.primitives.add(this.frontWheel);
 
     const downTube = new Mesh(new CapsuleGeometry(0.035, 0.85, 4, 8), MATERIALS.frame);
     downTube.position.set(0, 0.6, 0.02);
     downTube.rotation.x = Math.PI / 2.35;
-    this.lean.add(downTube);
+    this.primitives.add(downTube);
 
     const seatTube = new Mesh(new CapsuleGeometry(0.033, 0.42, 4, 8), MATERIALS.frame);
     seatTube.position.set(0, 0.73, 0.33);
     seatTube.rotation.x = -0.25;
-    this.lean.add(seatTube);
+    this.primitives.add(seatTube);
 
     const saddle = new Mesh(new BoxGeometry(0.1, 0.05, 0.26), MATERIALS.tyre);
     saddle.position.set(0, 0.97, 0.33);
-    this.lean.add(saddle);
+    this.primitives.add(saddle);
 
     const forks = new Mesh(new CapsuleGeometry(0.028, 0.72, 4, 8), MATERIALS.metal);
     forks.position.set(0, 0.38, -0.02);
@@ -92,11 +102,11 @@ export class Rider {
     const torso = new Mesh(new CapsuleGeometry(0.17, 0.42, 4, 10), MATERIALS.shirt);
     torso.position.set(0, 1.18, 0.2);
     torso.rotation.x = 0.46;
-    this.lean.add(torso);
+    this.primitives.add(torso);
 
     const head = new Mesh(new CapsuleGeometry(0.11, 0.08, 4, 10), MATERIALS.skin);
     head.position.set(0, 1.49, 0.02);
-    this.lean.add(head);
+    this.primitives.add(head);
 
     // The rider's own shadow on the road is most of what sells the bike as
     // being on the ground rather than hovering over it.
@@ -110,6 +120,32 @@ export class Rider {
    *
    * @param dt Seconds since the last frame, used to roll the wheels.
    */
+  /**
+   * Replace the primitive bike and rider with an authored model.
+   *
+   * The model is expected to face +Z, so it is turned to match the bike,
+   * which travels down -Z at a heading of zero. Its clips play on a loop.
+   * Nothing else about the rig changes: position, lean and heading are still
+   * driven by the physics, so handling is untouched by the swap.
+   */
+  useModel(model: LoadedModel): void {
+    const root = model.scene;
+    root.rotation.y = Math.PI;
+    root.traverse((node) => {
+      node.castShadow = true;
+    });
+
+    this.primitives.visible = false;
+    this.lean.add(root);
+    this.modelRoot = root;
+
+    const clip = model.animations[0];
+    if (clip === undefined) return;
+
+    this.mixer = new AnimationMixer(root);
+    this.mixer.clipAction(clip).play();
+  }
+
   update(state: BikeState, dt: number, steer: number): void {
     this.object.position.set(state.x, 0, state.z);
     // Positive rotation about +y turns anticlockwise seen from above, while
@@ -117,6 +153,13 @@ export class Rider {
     this.object.rotation.y = -state.heading;
 
     this.lean.rotation.z = state.lean;
+
+    if (this.modelRoot !== undefined) {
+      // An authored model carries its own pedalling; the primitive wheels and
+      // bars below are hidden, so there is nothing left here to turn.
+      this.mixer?.update(dt);
+      return;
+    }
 
     this.rollAngle -= (state.speed / WHEEL_RADIUS_M) * dt;
     this.rearWheel.rotation.x = this.rollAngle;
