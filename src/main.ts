@@ -59,6 +59,7 @@ function addWaterMesh(parent: Group, bodies: Awaited<ReturnType<typeof loadWater
   geometry.computeBoundingSphere();
 
   const mesh = new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true }));
+  mesh.receiveShadow = true;
   mesh.matrixAutoUpdate = false;
   mesh.updateMatrix();
   parent.add(mesh);

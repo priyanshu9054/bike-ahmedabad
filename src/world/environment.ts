@@ -38,6 +38,19 @@ const FOG_FAR_M = 1_150;
 /** Radius of the ground plane that travels with the camera. */
 const GROUND_RADIUS_M = 4_000;
 
+/**
+ * Half-width of the sun's shadow frustum, in metres.
+ *
+ * Everything inside this box around the rider casts a shadow and nothing
+ * outside it does, so it trades shadow distance against texel size: at 150 m
+ * and a 2048 map that is a little over 7 cm per texel, fine enough for a kerb.
+ */
+const SHADOW_EXTENT_M = 150;
+const SHADOW_MAP_SIZE = 2048;
+
+/** Where the sun sits relative to the rider. Mid-afternoon, from the south-west. */
+const SUN_OFFSET = { east: -320, height: 520, south: 280 } as const;
+
 /** Build a dome whose vertex colours fade from zenith to haze at the horizon. */
 function makeSkyDome(): Mesh {
   const geometry = new SphereGeometry(6_000, 24, 16);
@@ -89,14 +102,37 @@ export class Environment {
     // Bottom of the stack, by a wide enough margin that nothing z-fights with
     // it: backdrop -0.12, water -0.06, building bases 0, roads +0.03.
     this.ground.position.y = -0.12;
+    this.ground.receiveShadow = true;
     scene.add(this.ground);
 
-    scene.add(new HemisphereLight(ZENITH, GROUND, 1.35));
+    // Sky fill. This is the only light a north-facing wall gets, so it cannot
+    // go much lower without the shaded side of every building reading as
+    // black — which, under a filmic curve, is exactly what happens.
+    scene.add(new HemisphereLight(ZENITH, GROUND, 1.3));
 
     // Mid-afternoon sun from the south-west, the direction Ahmedabad's light
     // comes from for most of the riding day.
-    this.sun = new DirectionalLight(0xfff2de, 1.6);
-    this.sun.position.set(-320, 520, 280);
+    this.sun = new DirectionalLight(0xfff2de, 2.1);
+    this.sun.position.set(SUN_OFFSET.east, SUN_OFFSET.height, SUN_OFFSET.south);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+
+    const frustum = this.sun.shadow.camera;
+    frustum.left = -SHADOW_EXTENT_M;
+    frustum.right = SHADOW_EXTENT_M;
+    frustum.top = SHADOW_EXTENT_M;
+    frustum.bottom = -SHADOW_EXTENT_M;
+    // The light sits ~680 m from its target, so the slab has to reach past it
+    // and still contain the tallest tower casting into frame.
+    frustum.near = 200;
+    frustum.far = 1_400;
+    frustum.updateProjectionMatrix();
+
+    // Long shadows at a grazing sun angle self-shadow badly without a slope
+    // term; normal bias is what removes the acne on the sunlit walls.
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.25;
+
     scene.add(this.sun);
     scene.add(this.sun.target);
   }
@@ -109,7 +145,12 @@ export class Environment {
 
     // Keep the sun's shadow frustum (and its direction) anchored to the rider.
     this.sun.target.position.set(viewer.position.x, 0, viewer.position.z);
-    this.sun.position.set(viewer.position.x - 320, 520, viewer.position.z + 280);
+    this.sun.target.updateMatrixWorld();
+    this.sun.position.set(
+      viewer.position.x + SUN_OFFSET.east,
+      SUN_OFFSET.height,
+      viewer.position.z + SUN_OFFSET.south,
+    );
   }
 
   dispose(): void {

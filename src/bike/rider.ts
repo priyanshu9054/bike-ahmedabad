@@ -97,6 +97,12 @@ export class Rider {
     const head = new Mesh(new CapsuleGeometry(0.11, 0.08, 4, 10), MATERIALS.skin);
     head.position.set(0, 1.49, 0.02);
     this.lean.add(head);
+
+    // The rider's own shadow on the road is most of what sells the bike as
+    // being on the ground rather than hovering over it.
+    this.object.traverse((part) => {
+      if ((part as Mesh).isMesh === true) part.castShadow = true;
+    });
   }
 
   /**

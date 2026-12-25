@@ -169,6 +169,35 @@ class SoupBuilder {
     this.colors.push(r, g, b, r, g, b, r, g, b);
   }
 
+  /**
+   * As {@link addTriangle}, but with a brightness scale per vertex. Used for
+   * the baked occlusion that darkens a wall where it meets the ground.
+   */
+  addShadedTriangle(
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    cx: number,
+    cy: number,
+    cz: number,
+    nx: number,
+    ny: number,
+    nz: number,
+    r: number,
+    g: number,
+    b: number,
+    sa: number,
+    sb: number,
+    sc: number,
+  ): void {
+    this.positions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+    this.normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    this.colors.push(r * sa, g * sa, b * sa, r * sb, g * sb, b * sb, r * sc, g * sc, b * sc);
+  }
+
   build(): GeometryBuffers {
     return {
       positions: new Float32Array(this.positions),
@@ -185,6 +214,20 @@ function unpackColour(hex: number): [number, number, number] {
 
 /** Walls get a slight shade so facades read apart from roofs under flat light. */
 const WALL_SHADE = 0.86;
+
+/**
+ * Baked contact occlusion. A wall is darkest where it meets the ground and
+ * recovers by {@link AO_HEIGHT_M}, which is the cheap stand-in for the bounced
+ * light a street never gets down at pavement level.
+ */
+const AO_GROUND_SHADE = 0.62;
+const AO_HEIGHT_M = 4;
+
+/** Occlusion factor at a given height up a wall. */
+function contactShade(height: number): number {
+  const t = Math.min(1, Math.max(0, height / AO_HEIGHT_M));
+  return AO_GROUND_SHADE + (1 - AO_GROUND_SHADE) * t;
+}
 
 function addBuilding(soup: SoupBuilder, building: Building): void {
   const ring = building.footprint;
@@ -212,8 +255,19 @@ function addBuilding(soup: SoupBuilder, building: Building): void {
     const wg = g * WALL_SHADE;
     const wb = b * WALL_SHADE;
 
-    soup.addTriangle(a.x, 0, a.z, c.x, 0, c.z, c.x, height, c.z, nx, 0, nz, wr, wg, wb);
-    soup.addTriangle(a.x, 0, a.z, c.x, height, c.z, a.x, height, a.z, nx, 0, nz, wr, wg, wb);
+    const low = contactShade(0);
+    const high = contactShade(height);
+
+    // prettier-ignore
+    soup.addShadedTriangle(
+      a.x, 0, a.z, c.x, 0, c.z, c.x, height, c.z,
+      nx, 0, nz, wr, wg, wb, low, low, high,
+    );
+    // prettier-ignore
+    soup.addShadedTriangle(
+      a.x, 0, a.z, c.x, height, c.z, a.x, height, a.z,
+      nx, 0, nz, wr, wg, wb, low, high, high,
+    );
   }
 
   // Roof: flat cap at the building height.

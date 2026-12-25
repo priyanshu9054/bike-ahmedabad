@@ -10,12 +10,24 @@
  * difference nobody sees at bicycle speed.
  */
 
-import { PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import {
+  ACESFilmicToneMapping,
+  PCFSoftShadowMap,
+  PerspectiveCamera,
+  Scene,
+  WebGLRenderer,
+} from 'three';
 
 const FIELD_OF_VIEW_DEGREES = 68;
 const NEAR_PLANE_M = 0.25;
 const FAR_PLANE_M = 7_500;
 const MAX_PIXEL_RATIO = 2;
+
+/**
+ * Ahmedabad's afternoon light is strong enough to clip without a filmic curve;
+ * ACES also stops the sunlit facades reading as flat white paper.
+ */
+const EXPOSURE = 1.05;
 
 export interface Viewport {
   readonly renderer: WebGLRenderer;
@@ -31,6 +43,13 @@ export function createViewport(canvas: HTMLCanvasElement): Viewport {
     powerPreference: 'high-performance',
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.toneMappingExposure = EXPOSURE;
+
+  // One sun, one shadow map. Soft filtering costs little at this map size and
+  // is what keeps a 7 cm texel from reading as a staircase along a kerb.
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = PCFSoftShadowMap;
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(FIELD_OF_VIEW_DEGREES, 1, NEAR_PLANE_M, FAR_PLANE_M);

@@ -51,7 +51,7 @@ export interface StreamerStats {
   readonly pending: number;
 }
 
-function makeMesh(buffers: GeometryBuffers, material: Material): Mesh | undefined {
+function makeMesh(buffers: GeometryBuffers, material: Material, casts: boolean): Mesh | undefined {
   if (buffers.positions.length === 0) return undefined;
 
   const geometry = new BufferGeometry();
@@ -61,6 +61,10 @@ function makeMesh(buffers: GeometryBuffers, material: Material): Mesh | undefine
   geometry.computeBoundingSphere();
 
   const mesh = new Mesh(geometry, material);
+  // Roads are flat on the ground: they receive shadow but casting from them
+  // only ever produces z-fighting with the surface they lie on.
+  mesh.castShadow = casts;
+  mesh.receiveShadow = true;
   mesh.matrixAutoUpdate = false;
   mesh.updateMatrix();
   return mesh;
@@ -205,8 +209,8 @@ export class CityStreamer {
     if (response.type === 'failed') {
       console.warn(`tile ${key} could not be built: ${response.reason}`);
     } else {
-      const buildings = makeMesh(response.buildings, this.buildingMaterial);
-      const roads = makeMesh(response.roads, this.roadMaterial);
+      const buildings = makeMesh(response.buildings, this.buildingMaterial, true);
+      const roads = makeMesh(response.roads, this.roadMaterial, false);
       for (const mesh of [buildings, roads]) {
         if (mesh !== undefined) this.root.add(mesh);
       }
