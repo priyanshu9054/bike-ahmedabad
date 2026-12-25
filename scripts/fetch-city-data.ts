@@ -35,6 +35,7 @@ import {
   type TileData,
 } from '../src/world/tiles.ts';
 import type { WaterBody } from '../src/world/water.ts';
+import { synthesiseFrontage } from './infill.ts';
 
 const OVERPASS_ENDPOINT = 'https://overpass-api.de/api/interpreter';
 const USER_AGENT = 'bike-ahmedabad/0.1 (+https://github.com/priyanshu9054/bike-ahmedabad)';
@@ -385,6 +386,34 @@ async function main(): Promise<void> {
   const water = await fetchWater();
   console.log(`  ${water.length} rivers and lakes`);
 
+  // OSM has the streets but not the walls along them here, so fill the gaps
+  // before tiling: infill has to see the whole city at once to avoid placing
+  // a building across a tile seam.
+  const everyBuilding = [...collected.buildings.values()].flat();
+  const everyRoad = [...collected.roads.values()].flat();
+  const everyArea = [...collected.areas.values()].flat();
+
+  const gridOrigin = project({ lat: CITY_BOUNDS.minLat, lon: CITY_BOUNDS.minLon });
+  const gridFar = project({ lat: CITY_BOUNDS.maxLat, lon: CITY_BOUNDS.maxLon });
+
+  console.log('Street frontage');
+  const synthesised = synthesiseFrontage({
+    buildings: everyBuilding,
+    roads: everyRoad,
+    areas: everyArea,
+    water,
+    bounds: {
+      minX: Math.min(gridOrigin.x, gridFar.x),
+      maxX: Math.max(gridOrigin.x, gridFar.x),
+      minZ: Math.min(gridOrigin.z, gridFar.z),
+      maxZ: Math.max(gridOrigin.z, gridFar.z),
+    },
+  });
+  console.log(`  ${synthesised.length} synthesised, alongside ${everyBuilding.length} mapped`);
+  for (const building of synthesised) {
+    fileUnderTile(collected.buildings, centroid(building.footprint), building);
+  }
+
   await rm(OUTPUT_DIR, { recursive: true, force: true });
   await mkdir(OUTPUT_DIR, { recursive: true });
 
@@ -456,7 +485,8 @@ async function main(): Promise<void> {
   );
 
   console.log(
-    `\nWrote ${written.length} tiles: ${totalBuildings} buildings, ${totalRoads} roads, ` +
+    `\nWrote ${written.length} tiles: ${totalBuildings} buildings ` +
+      `(${synthesised.length} synthesised), ${totalRoads} roads, ` +
       `${totalAreas} land-cover areas, ${water.length} water bodies, ` +
       `${(totalBytes / 1024 / 1024).toFixed(2)} MB`,
   );

@@ -12,7 +12,7 @@ import { BufferAttribute, BufferGeometry, Group, Mesh, MeshLambertMaterial } fro
 
 import '@/styles.css';
 
-import { SPAWN } from '@/config/city';
+import { CITY_BOUNDS, SPAWN } from '@/config/city';
 import { createBike, step as stepBike, type BikeState } from '@/bike/physics';
 import { Rider } from '@/bike/rider';
 import { CameraDirector } from '@/camera/director';
@@ -65,6 +65,27 @@ function addWaterMesh(parent: Group, bodies: Awaited<ReturnType<typeof loadWater
   parent.add(mesh);
 }
 
+/**
+ * Where to start, honouring a `?at=lat,lon` override.
+ *
+ * Riding from the fixed spawn to wherever you want to look at is a slow way
+ * to check a change, so the start point is addressable. Anything malformed or
+ * outside the mapped bounds falls back to the real spawn.
+ */
+function spawnPoint(): { lat: number; lon: number } {
+  const raw = new URLSearchParams(window.location.search).get('at');
+  if (raw === null) return SPAWN;
+
+  const [lat, lon] = raw.split(',').map(Number);
+  if (lat === undefined || lon === undefined || !Number.isFinite(lat) || !Number.isFinite(lon)) {
+    return SPAWN;
+  }
+  if (lat < CITY_BOUNDS.minLat || lat > CITY_BOUNDS.maxLat) return SPAWN;
+  if (lon < CITY_BOUNDS.minLon || lon > CITY_BOUNDS.maxLon) return SPAWN;
+
+  return { lat, lon };
+}
+
 async function boot(): Promise<void> {
   const canvas = document.querySelector<HTMLCanvasElement>('#view');
   const overlay = document.querySelector<HTMLElement>('#overlay');
@@ -76,7 +97,7 @@ async function boot(): Promise<void> {
   const city = new Group();
   scene.add(city);
 
-  const spawn = project(SPAWN);
+  const spawn = project(spawnPoint());
   let bike: BikeState = createBike(spawn.x, spawn.z, SPAWN_HEADING);
 
   const rider = new Rider();

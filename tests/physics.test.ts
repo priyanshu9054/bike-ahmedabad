@@ -121,8 +121,22 @@ describe('step', () => {
 });
 
 describe('obstacles', () => {
-  /** A 20 m box sitting just north of the origin. */
-  const box = new Float32Array([-10, -30, 10, -10]);
+  /** A 20 m square sitting just north of the origin, packed as the worker ships it. */
+  const box = new Float32Array([-10, -30, 10, -10, 4, -10, -30, 10, -30, 10, -10, -10, -10]);
+
+  /** The same square turned 45 degrees about its centre. */
+  const diamond = (() => {
+    const cx = 0;
+    const cz = -20;
+    const r = 14.14;
+    const ring = [
+      [cx, cz - r],
+      [cx + r, cz],
+      [cx, cz + r],
+      [cx - r, cz],
+    ];
+    return new Float32Array([cx - r, cz - r, cx + r, cz + r, 4, ...ring.flat()]);
+  })();
 
   it('detects an overlap', () => {
     expect(hitsObstacle(0, -20, BIKE.radius, [box])).toBe(true);
@@ -138,6 +152,13 @@ describe('obstacles', () => {
     expect(hitsObstacle(0, -8, BIKE.radius, [box])).toBe(false);
   });
 
+  it('lets the rider past the corner of an angled building', () => {
+    // Inside the bounding box of the diamond but well clear of the building
+    // itself — the case that used to wall off every angled street.
+    expect(hitsObstacle(-12, -32, BIKE.radius, [diamond])).toBe(false);
+    expect(hitsObstacle(0, -20, BIKE.radius, [diamond])).toBe(true);
+  });
+
   it('stops the rider entering a building', () => {
     const blocked = run(createBike(0, 0), PEDAL, 8, [box]);
     expect(blocked.z).toBeGreaterThan(-10 - BIKE.radius - 0.5);
@@ -149,7 +170,11 @@ describe('obstacles', () => {
   });
 
   it('scrubs a wall at the same rate whatever the frame rate', () => {
-    const wall = new Float32Array([5, -400, 60, 400]);
+    // prettier-ignore
+    const wall = new Float32Array([
+      5, -400, 60, 400, 4,
+      5, -400, 60, -400, 60, 400, 5, 400,
+    ]);
 
     /** Ride into the wall for two seconds at a given step size. */
     const scrubAt = (dt: number): number => {
@@ -166,7 +191,11 @@ describe('obstacles', () => {
 
   it('slides along a wall instead of stopping dead', () => {
     // A long wall to the east; riding north-east should still make progress north.
-    const wall = new Float32Array([5, -400, 60, 400]);
+    // prettier-ignore
+    const wall = new Float32Array([
+      5, -400, 60, 400, 4,
+      5, -400, 60, -400, 60, 400, 5, 400,
+    ]);
     const angled = run(createBike(0, 0, Math.PI / 4), PEDAL, 6, [wall]);
     expect(angled.z).toBeLessThan(-5);
     expect(angled.x).toBeLessThan(5 + BIKE.radius + 0.5);

@@ -31,6 +31,16 @@ const HAZE = 0xc9ccc8;
 const ZENITH = 0x6f9ec4;
 const GROUND = 0xa49682;
 
+/**
+ * Sky colour as the hemisphere light sees it.
+ *
+ * Deliberately not {@link ZENITH}: the sky fill is all a shadowed surface
+ * receives, so the dome's real blue turns every shadow on the road a flat
+ * cyan. Ahmedabad's shade is warm and grey, bounced off dust and sandstone.
+ */
+const SKY_FILL = 0xaebdc4;
+const GROUND_BOUNCE = 0xb8a890;
+
 /** Fog starts well beyond the bike and closes before the tile edge. */
 const FOG_NEAR_M = 260;
 const FOG_FAR_M = 1_150;
@@ -109,7 +119,7 @@ export class Environment {
     // Sky fill. This is the only light a north-facing wall gets, so it cannot
     // go much lower without the shaded side of every building reading as
     // black — which, under a filmic curve, is exactly what happens.
-    scene.add(new HemisphereLight(ZENITH, GROUND, 1.3));
+    scene.add(new HemisphereLight(SKY_FILL, GROUND_BOUNCE, 1.3));
 
     // Mid-afternoon sun from the south-west, the direction Ahmedabad's light
     // comes from for most of the riding day.

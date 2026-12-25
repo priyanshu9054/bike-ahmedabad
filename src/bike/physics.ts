@@ -30,8 +30,40 @@ export interface BikeInput {
   readonly steer: number;
 }
 
-/** A building footprint as `minX, minZ, maxX, maxZ`, four floats per entry. */
+/**
+ * Packed building footprints, one `Float32Array` per tile.
+ *
+ * Each building is `minX, minZ, maxX, maxZ, count, x0, z0, x1, z1, ...`: the
+ * bounding box first as a cheap reject, then the real outline. Testing the box
+ * alone is not good enough — a box around a building set at an angle to the
+ * street swallows the street, and with synthesised frontage on both sides that
+ * closes the lane entirely.
+ */
 export type ObstacleBounds = readonly Float32Array[];
+
+/** Squared distance from a point to the segment `a`-`b`. */
+function distanceToSegmentSquared(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const lengthSquared = dx * dx + dz * dz;
+
+  let t = 0;
+  if (lengthSquared > 0) {
+    t = ((px - ax) * dx + (pz - az) * dz) / lengthSquared;
+    t = Math.min(1, Math.max(0, t));
+  }
+
+  const nearestX = ax + dx * t;
+  const nearestZ = az + dz * t;
+  return (px - nearestX) * (px - nearestX) + (pz - nearestZ) * (pz - nearestZ);
+}
 
 const GRAVITY = 9.81;
 
@@ -84,25 +116,56 @@ function steerAngleAt(speed: number, steer: number): number {
   return steer * BIKE.maxSteerAngle * falloff;
 }
 
-/** True when a point within `radius` overlaps any footprint box. */
+/** True when a disc of `radius` at `x, z` overlaps any building footprint. */
 export function hitsObstacle(
   x: number,
   z: number,
   radius: number,
   obstacles: ObstacleBounds,
 ): boolean {
-  for (const bounds of obstacles) {
-    for (let at = 0; at + 3 < bounds.length; at += 4) {
-      const minX = bounds[at];
-      const minZ = bounds[at + 1];
-      const maxX = bounds[at + 2];
-      const maxZ = bounds[at + 3];
-      if (minX === undefined || minZ === undefined || maxX === undefined || maxZ === undefined) {
-        continue;
+  const radiusSquared = radius * radius;
+
+  for (const packed of obstacles) {
+    let at = 0;
+    while (at + 4 < packed.length) {
+      const minX = packed[at];
+      const minZ = packed[at + 1];
+      const maxX = packed[at + 2];
+      const maxZ = packed[at + 3];
+      const count = packed[at + 4];
+      if (
+        minX === undefined ||
+        minZ === undefined ||
+        maxX === undefined ||
+        maxZ === undefined ||
+        count === undefined
+      ) {
+        break;
       }
+
+      const ring = at + 5;
+      const next = ring + count * 2;
+
+      // Cheap reject on the bounding box before touching the outline.
       if (x + radius > minX && x - radius < maxX && z + radius > minZ && z - radius < maxZ) {
-        return true;
+        let inside = false;
+        let touches = false;
+
+        for (let i = 0, j = count - 1; i < count; j = i++) {
+          const ix = packed[ring + i * 2];
+          const iz = packed[ring + i * 2 + 1];
+          const jx = packed[ring + j * 2];
+          const jz = packed[ring + j * 2 + 1];
+          if (ix === undefined || iz === undefined || jx === undefined || jz === undefined) break;
+
+          if (iz > z !== jz > z && x < ((jx - ix) * (z - iz)) / (jz - iz) + ix) inside = !inside;
+          if (distanceToSegmentSquared(x, z, ix, iz, jx, jz) <= radiusSquared) touches = true;
+        }
+
+        if (inside || touches) return true;
       }
+
+      at = next;
     }
   }
   return false;
