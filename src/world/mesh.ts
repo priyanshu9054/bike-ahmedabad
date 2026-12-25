@@ -8,15 +8,17 @@
  */
 
 import {
+  AREA_COLOURS,
   BUILDING_COLOURS,
   ROAD_COLOURS,
   WATER_COLOURS,
+  type AreaKind,
   type BuildingKind,
   type RoadKind,
 } from '@/world/features';
 import type { WaterBody } from '@/world/water';
 import type { GroundPoint } from '@/world/geo';
-import type { Building, Road, TileData } from '@/world/tiles';
+import type { Area, Building, Road, TileData } from '@/world/tiles';
 
 /** Non-indexed triangle soup: three floats per vertex, three vertices per triangle. */
 export interface GeometryBuffers {
@@ -28,13 +30,19 @@ export interface GeometryBuffers {
 export interface TileGeometry {
   readonly buildings: GeometryBuffers;
   readonly roads: GeometryBuffers;
+  readonly areas: GeometryBuffers;
 }
 
-/** Roads sit just above the ground plane to avoid z-fighting with it. */
+/**
+ * The vertical stack, bottom to top. Everything flat lives in its own slice so
+ * nothing ever z-fights: the backdrop plane is at -0.30 (see `environment`),
+ * then land cover, then water, then roads. Buildings start below the backdrop
+ * so no gap is ever visible under a wall.
+ */
+const AREA_HEIGHT_M = -0.2;
+const WATER_HEIGHT_M = -0.1;
 const ROAD_HEIGHT_M = 0.03;
-
-/** Water sits just below it, so a riverbank reads as a bank. */
-const WATER_HEIGHT_M = -0.06;
+const BUILDING_BASE_M = -0.35;
 
 /** Signed area doubled. Positive means counter-clockwise in our x/z plane. */
 function signedArea2(ring: readonly GroundPoint[]): number {
@@ -260,12 +268,12 @@ function addBuilding(soup: SoupBuilder, building: Building): void {
 
     // prettier-ignore
     soup.addShadedTriangle(
-      a.x, 0, a.z, c.x, 0, c.z, c.x, height, c.z,
+      a.x, BUILDING_BASE_M, a.z, c.x, BUILDING_BASE_M, c.z, c.x, height, c.z,
       nx, 0, nz, wr, wg, wb, low, low, high,
     );
     // prettier-ignore
     soup.addShadedTriangle(
-      a.x, 0, a.z, c.x, height, c.z, a.x, height, a.z,
+      a.x, BUILDING_BASE_M, a.z, c.x, height, c.z, a.x, height, a.z,
       nx, 0, nz, wr, wg, wb, low, high, high,
     );
   }
@@ -418,6 +426,35 @@ function addWater(soup: SoupBuilder, pool: WaterBody): void {
   }
 }
 
+/** Flat cap over a land-cover outline. */
+function addArea(soup: SoupBuilder, area: Area): void {
+  const ring = area.outline;
+  if (ring.length < 3) return;
+
+  const [r, g, b] = unpackColour(AREA_COLOURS[area.kind as AreaKind] ?? AREA_COLOURS[0]);
+
+  const surface = triangulate(ring);
+  for (let i = 0; i + 2 < surface.length; i += 3) {
+    const ia = surface[i];
+    const ib = surface[i + 1];
+    const ic = surface[i + 2];
+    if (ia === undefined || ib === undefined || ic === undefined) continue;
+
+    const a = ring[ia];
+    const bPoint = ring[ib];
+    const c = ring[ic];
+    if (a === undefined || bPoint === undefined || c === undefined) continue;
+
+    // prettier-ignore
+    soup.addTriangle(
+      a.x, AREA_HEIGHT_M, a.z,
+      bPoint.x, AREA_HEIGHT_M, bPoint.z,
+      c.x, AREA_HEIGHT_M, c.z,
+      0, 1, 0, r, g, b,
+    );
+  }
+}
+
 /** Build the single mesh covering every water body in the city. */
 export function buildWaterGeometry(bodies: readonly WaterBody[]): GeometryBuffers {
   const soup = new SoupBuilder();
@@ -433,5 +470,8 @@ export function buildTileGeometry(tile: TileData): TileGeometry {
   const roads = new SoupBuilder();
   for (const road of tile.roads) addRoad(roads, road);
 
-  return { buildings: buildings.build(), roads: roads.build() };
+  const areas = new SoupBuilder();
+  for (const area of tile.areas) addArea(areas, area);
+
+  return { buildings: buildings.build(), roads: roads.build(), areas: areas.build() };
 }

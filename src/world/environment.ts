@@ -100,8 +100,9 @@ export class Environment {
     );
     this.ground.rotation.x = -Math.PI / 2;
     // Bottom of the stack, by a wide enough margin that nothing z-fights with
-    // it: backdrop -0.12, water -0.06, building bases 0, roads +0.03.
-    this.ground.position.y = -0.12;
+    // it: backdrop -0.30, land cover -0.20, water -0.10, roads +0.03. Building
+    // walls start below this plane, so no gap shows where one meets the ground.
+    this.ground.position.y = -0.3;
     this.ground.receiveShadow = true;
     scene.add(this.ground);
 

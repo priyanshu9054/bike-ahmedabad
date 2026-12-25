@@ -9,13 +9,14 @@
  * ## Format (little-endian)
  *
  * ```text
- * header  magic u32 'AHMD' | version u16 | buildings u16 | roads u16 | pad u32
+ * header  magic u32 'AHMD' | version u16 | buildings u16 | roads u16
+ *         | areas u16 | pad u32
  * feature value u16 | kind u8 | pad u8 | points u16 | points * (x i16, z i16)
  * ```
  *
- * Buildings are listed first, then roads. Every feature shares one 6-byte
- * prologue; `value` carries height in decimetres for a building and width in
- * decimetres for a road.
+ * Buildings are listed first, then roads, then land-cover areas. Every feature
+ * shares one 6-byte prologue; `value` carries height in decimetres for a
+ * building, width in decimetres for a road, and nothing for an area.
  *
  * Rivers and lakes are deliberately absent: the Sabarmati is one polygon some
  * 7 km long, which would overflow a tile-local `i16`, and there are few enough
@@ -31,7 +32,7 @@ import { project, type GroundPoint } from '@/world/geo';
 
 /** `'AHMD'` as a little-endian u32. */
 export const TILE_MAGIC = 0x444d4841;
-export const TILE_VERSION = 1;
+export const TILE_VERSION = 2;
 export const HEADER_BYTES = 16;
 
 /** Decimetres per unit of the stored i16 coordinates. */
@@ -63,10 +64,18 @@ export interface Road {
   readonly centreline: readonly GroundPoint[];
 }
 
+/** A patch of land cover: a park, a block, the riverbed. */
+export interface Area {
+  readonly kind: FeatureKind;
+  /** Closed outline in local ground metres. */
+  readonly outline: readonly GroundPoint[];
+}
+
 export interface TileData {
   readonly id: TileId;
   readonly buildings: readonly Building[];
   readonly roads: readonly Road[];
+  readonly areas: readonly Area[];
 }
 
 /** South-west corner of the tile grid, in local ground metres. */
@@ -154,6 +163,7 @@ export function encodeTile(data: TileData): ArrayBuffer {
   for (const building of data.buildings)
     bytes += FEATURE_HEADER_BYTES + building.footprint.length * 4;
   for (const road of data.roads) bytes += FEATURE_HEADER_BYTES + road.centreline.length * 4;
+  for (const area of data.areas) bytes += FEATURE_HEADER_BYTES + area.outline.length * 4;
 
   const buffer = new ArrayBuffer(bytes);
   const view = new DataView(buffer);
@@ -162,7 +172,7 @@ export function encodeTile(data: TileData): ArrayBuffer {
   view.setUint16(4, TILE_VERSION, true);
   view.setUint16(6, data.buildings.length, true);
   view.setUint16(8, data.roads.length, true);
-  view.setUint16(10, 0, true);
+  view.setUint16(10, data.areas.length, true);
   view.setUint32(12, 0, true);
 
   let at = HEADER_BYTES;
@@ -185,6 +195,7 @@ export function encodeTile(data: TileData): ArrayBuffer {
     writeFeature(building.height, building.kind, building.footprint);
   }
   for (const road of data.roads) writeFeature(road.width, road.kind, road.centreline);
+  for (const area of data.areas) writeFeature(0, area.kind, area.outline);
 
   return buffer;
 }
@@ -209,6 +220,7 @@ export function decodeTile(id: TileId, buffer: ArrayBuffer): TileData {
 
   const buildingCount = view.getUint16(6, true);
   const roadCount = view.getUint16(8, true);
+  const areaCount = view.getUint16(10, true);
   const origin = tileOrigin(id);
 
   let at = HEADER_BYTES;
@@ -251,5 +263,11 @@ export function decodeTile(id: TileId, buffer: ArrayBuffer): TileData {
     roads[i] = { width: value, kind, centreline: points };
   }
 
-  return { id, buildings, roads };
+  const areas: Area[] = new Array<Area>(areaCount);
+  for (let i = 0; i < areaCount; i++) {
+    const { kind, points } = readFeature();
+    areas[i] = { kind, outline: points };
+  }
+
+  return { id, buildings, roads, areas };
 }

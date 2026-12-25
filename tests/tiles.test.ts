@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { TILE_SIZE_M } from '@/config/city';
-import { BuildingKind, RoadKind } from '@/world/features';
+import { AreaKind, BuildingKind, RoadKind } from '@/world/features';
 import {
   decodeTile,
   encodeTile,
@@ -42,6 +42,17 @@ function sampleTile(): TileData {
           { x: origin.x, z: origin.z - 60 },
           { x: origin.x + 120, z: origin.z - 62 },
           { x: origin.x + 240, z: origin.z - 55 },
+        ],
+      },
+    ],
+    areas: [
+      {
+        kind: AreaKind.Park,
+        outline: [
+          { x: origin.x + 60, z: origin.z - 100 },
+          { x: origin.x + 160, z: origin.z - 100 },
+          { x: origin.x + 160, z: origin.z - 180 },
+          { x: origin.x + 60, z: origin.z - 180 },
         ],
       },
     ],
@@ -147,8 +158,30 @@ describe('tile encoding', () => {
     expect(road.centreline).toHaveLength(3);
   });
 
+  it('round-trips land cover', () => {
+    const original = sampleTile();
+    const decoded = decodeTile(SAMPLE_ID, encodeTile(original));
+
+    expect(decoded.areas).toHaveLength(1);
+    const area = decoded.areas[0];
+    const source = original.areas[0];
+    if (area === undefined || source === undefined) return;
+
+    expect(area.kind).toBe(source.kind);
+    expect(area.outline).toHaveLength(4);
+    area.outline.forEach((point, index) => {
+      const expected = source.outline[index];
+      if (expected === undefined) return;
+      expect(point.x).toBeCloseTo(expected.x, 1);
+      expect(point.z).toBeCloseTo(expected.z, 1);
+    });
+  });
+
   it('handles an empty tile', () => {
-    const decoded = decodeTile(SAMPLE_ID, encodeTile({ id: SAMPLE_ID, buildings: [], roads: [] }));
+    const decoded = decodeTile(
+      SAMPLE_ID,
+      encodeTile({ id: SAMPLE_ID, buildings: [], roads: [], areas: [] }),
+    );
     expect(decoded.buildings).toHaveLength(0);
     expect(decoded.roads).toHaveLength(0);
   });

@@ -21,7 +21,7 @@ import {
   FALLBACK_HEIGHT_M,
   METRES_PER_LEVEL,
 } from '../src/config/city.ts';
-import { BuildingKind, ROAD_WIDTHS, RoadKind, WaterKind } from '../src/world/features.ts';
+import { AreaKind, BuildingKind, ROAD_WIDTHS, RoadKind, WaterKind } from '../src/world/features.ts';
 import { project, type GroundPoint } from '../src/world/geo.ts';
 import {
   encodeTile,
@@ -29,6 +29,7 @@ import {
   isInsideGrid,
   tileAt,
   tileKey,
+  type Area,
   type Building,
   type Road,
   type TileData,
@@ -50,6 +51,9 @@ const ROAD_FILTER =
   '^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|residential|unclassified|living_street|service|pedestrian|cycleway|footway)$';
 
 /** Rivers and lakes are fetched once for the whole map, not per band. */
+/** Land cover worth drawing. `natural=water` is excluded: it ships separately. */
+const LAND_COVER_NATURAL = 'sand|beach|scrub|wood|grassland|bare_rock';
+
 const WATER_QUERY = (): string => {
   const bbox = `${CITY_BOUNDS.minLat},${CITY_BOUNDS.minLon},${CITY_BOUNDS.maxLat},${CITY_BOUNDS.maxLon}`;
   return `[out:json][timeout:300];
@@ -100,6 +104,10 @@ function bandQuery(minLat: number, maxLat: number): string {
 (
   way["building"](${bbox});
   way["highway"~"${ROAD_FILTER}"](${bbox});
+  way["landuse"](${bbox});
+  way["leisure"](${bbox});
+  way["natural"~"${LAND_COVER_NATURAL}"](${bbox});
+  way["amenity"="parking"](${bbox});
 );
 out geom;`;
 }
@@ -152,6 +160,59 @@ function classifyBuilding(tags: Readonly<Record<string, string>>): BuildingKind 
     return BuildingKind.Residential;
   }
   return BuildingKind.Generic;
+}
+
+/**
+ * Map OSM land tags onto the small set of ground tints the renderer knows.
+ *
+ * Returns undefined for anything not worth a polygon — an outline with no
+ * tint is just overdraw.
+ */
+function classifyArea(tags: Readonly<Record<string, string>>): AreaKind | undefined {
+  const { landuse, leisure, natural, amenity } = tags;
+
+  if (amenity === 'parking') return AreaKind.Parking;
+
+  if (leisure !== undefined) {
+    if (leisure === 'pitch' || leisure === 'track' || leisure === 'stadium') return AreaKind.Pitch;
+    if (leisure === 'park' || leisure === 'garden' || leisure === 'nature_reserve') {
+      return AreaKind.Park;
+    }
+    if (leisure === 'sports_centre' || leisure === 'recreation_ground') return AreaKind.Grass;
+    return undefined;
+  }
+
+  if (natural !== undefined) {
+    if (natural === 'sand' || natural === 'beach' || natural === 'bare_rock') return AreaKind.Sand;
+    return AreaKind.Grass;
+  }
+
+  switch (landuse) {
+    case 'grass':
+    case 'meadow':
+    case 'village_green':
+    case 'recreation_ground':
+      return AreaKind.Grass;
+    case 'forest':
+    case 'cemetery':
+      return AreaKind.Park;
+    case 'residential':
+      return AreaKind.Residential;
+    case 'commercial':
+    case 'retail':
+      return AreaKind.Commercial;
+    case 'industrial':
+    case 'railway':
+    case 'construction':
+      return AreaKind.Industrial;
+    case 'education':
+    case 'religious':
+    case 'institutional':
+    case 'military':
+      return AreaKind.Institutional;
+    default:
+      return undefined;
+  }
 }
 
 function classifyWater(tags: Readonly<Record<string, string>>): WaterKind {
@@ -213,6 +274,7 @@ function centroid(points: readonly GroundPoint[]): GroundPoint {
 interface Collected {
   readonly buildings: Map<string, Building[]>;
   readonly roads: Map<string, Road[]>;
+  readonly areas: Map<string, Area[]>;
 }
 
 /** Pull the water bodies, which live in one file rather than in the tiles. */
@@ -282,6 +344,17 @@ function collect(ways: readonly OverpassWay[], into: Collected): void {
         kind,
         centreline: points,
       });
+      continue;
+    }
+
+    const areaKind = classifyArea(tags);
+    if (areaKind !== undefined) {
+      const ring = points.slice(0, -1);
+      if (ring.length < 3) continue;
+      // Below a city block's worth of ground, a tint is not worth the vertices.
+      if (ringArea(ring) < 150) continue;
+
+      fileUnderTile(into.areas, centroid(ring), { kind: areaKind, outline: ring });
     }
   }
 }
@@ -292,7 +365,7 @@ async function main(): Promise<void> {
       `${CITY_BOUNDS.minLon}..${CITY_BOUNDS.maxLon} E (${GRID_SIZE.x}x${GRID_SIZE.z} tiles)`,
   );
 
-  const collected: Collected = { buildings: new Map(), roads: new Map() };
+  const collected: Collected = { buildings: new Map(), roads: new Map(), areas: new Map() };
   const bandHeight = (CITY_BOUNDS.maxLat - CITY_BOUNDS.minLat) / FETCH_BANDS;
 
   for (let band = 0; band < FETCH_BANDS; band++) {
@@ -315,9 +388,14 @@ async function main(): Promise<void> {
   await rm(OUTPUT_DIR, { recursive: true, force: true });
   await mkdir(OUTPUT_DIR, { recursive: true });
 
-  const keys = new Set([...collected.buildings.keys(), ...collected.roads.keys()]);
+  const keys = new Set([
+    ...collected.buildings.keys(),
+    ...collected.roads.keys(),
+    ...collected.areas.keys(),
+  ]);
   let totalBuildings = 0;
   let totalRoads = 0;
+  let totalAreas = 0;
   let totalBytes = 0;
   const written: string[] = [];
 
@@ -328,18 +406,20 @@ async function main(): Promise<void> {
 
     const buildings = collected.buildings.get(key) ?? [];
     const roads = collected.roads.get(key) ?? [];
+    const areas = collected.areas.get(key) ?? [];
 
     // The tile format counts features in a u16 apiece.
-    if (buildings.length > 0xffff || roads.length > 0xffff) {
+    if (buildings.length > 0xffff || roads.length > 0xffff || areas.length > 0xffff) {
       throw new Error(`tile ${key} exceeds the per-tile feature limit`);
     }
 
-    const tile: TileData = { id: { tx, tz }, buildings, roads };
+    const tile: TileData = { id: { tx, tz }, buildings, roads, areas };
     const encoded = encodeTile(tile);
     await writeFile(join(OUTPUT_DIR, `${key}.bin`), new Uint8Array(encoded));
 
     totalBuildings += buildings.length;
     totalRoads += roads.length;
+    totalAreas += areas.length;
     totalBytes += encoded.byteLength;
     written.push(key);
   }
@@ -377,7 +457,8 @@ async function main(): Promise<void> {
 
   console.log(
     `\nWrote ${written.length} tiles: ${totalBuildings} buildings, ${totalRoads} roads, ` +
-      `${water.length} water bodies, ${(totalBytes / 1024 / 1024).toFixed(2)} MB`,
+      `${totalAreas} land-cover areas, ${water.length} water bodies, ` +
+      `${(totalBytes / 1024 / 1024).toFixed(2)} MB`,
   );
 }
 

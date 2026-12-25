@@ -58,6 +58,39 @@ export const ROAD_COLOURS: Readonly<Record<RoadKind, number>> = {
   [RoadKind.Footway]: 0x9a948c,
 };
 
+/**
+ * Land cover. These are what stop the city floating on one endless brown
+ * plane: parks, blocks, the sand of the riverbed. They are drawn as flat
+ * polygons under everything else.
+ */
+export const AreaKind = {
+  Park: 0,
+  Grass: 1,
+  Pitch: 2,
+  Residential: 3,
+  Commercial: 4,
+  Industrial: 5,
+  Institutional: 6,
+  /** Sabarmati riverbed and other exposed sand. */
+  Sand: 7,
+  Parking: 8,
+} as const;
+
+export type AreaKind = (typeof AreaKind)[keyof typeof AreaKind];
+
+/** Ground tints, kept dusty and warm — this is Gujarat, not northern Europe. */
+export const AREA_COLOURS: Readonly<Record<AreaKind, number>> = {
+  [AreaKind.Park]: 0x7f9a62,
+  [AreaKind.Grass]: 0x90a56c,
+  [AreaKind.Pitch]: 0x6f8f5a,
+  [AreaKind.Residential]: 0xab9e8a,
+  [AreaKind.Commercial]: 0xb5b1aa,
+  [AreaKind.Industrial]: 0xa29e96,
+  [AreaKind.Institutional]: 0xc0b7a3,
+  [AreaKind.Sand]: 0xc3b285,
+  [AreaKind.Parking]: 0x8d8a85,
+};
+
 export const WaterKind = {
   /** The Sabarmati and its riverfront channel. */
   River: 0,

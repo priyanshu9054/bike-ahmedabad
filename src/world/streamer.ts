@@ -2,7 +2,8 @@
  * Keeps the city around the rider loaded and everything else unloaded.
  *
  * Tiles are fetched as needed, handed to a small pool of workers for geometry
- * building, and added to the scene as one mesh of buildings plus one of roads.
+ * building, and added to the scene as one mesh each of buildings, roads and
+ * land cover.
  * Tiles that fall outside the keep radius are disposed. The streamer also owns
  * the obstacle bounds the bike collides against, since they arrive with the
  * same worker reply as the geometry.
@@ -42,6 +43,7 @@ const MAX_WORKERS = 4;
 interface LoadedTile {
   readonly buildings: Mesh | undefined;
   readonly roads: Mesh | undefined;
+  readonly areas: Mesh | undefined;
   /** Footprint bounds, four floats per building. */
   readonly obstacles: Float32Array;
 }
@@ -80,6 +82,7 @@ export class CityStreamer {
 
   private readonly buildingMaterial = new MeshLambertMaterial({ vertexColors: true });
   private readonly roadMaterial = new MeshLambertMaterial({ vertexColors: true });
+  private readonly areaMaterial = new MeshLambertMaterial({ vertexColors: true });
 
   private disposed = false;
 
@@ -160,6 +163,7 @@ export class CityStreamer {
     this.loaded.clear();
     this.buildingMaterial.dispose();
     this.roadMaterial.dispose();
+    this.areaMaterial.dispose();
   }
 
   private distanceToTile(id: TileId, centre: GroundPoint): number {
@@ -211,10 +215,11 @@ export class CityStreamer {
     } else {
       const buildings = makeMesh(response.buildings, this.buildingMaterial, true);
       const roads = makeMesh(response.roads, this.roadMaterial, false);
-      for (const mesh of [buildings, roads]) {
+      const areas = makeMesh(response.areas, this.areaMaterial, false);
+      for (const mesh of [buildings, roads, areas]) {
         if (mesh !== undefined) this.root.add(mesh);
       }
-      this.loaded.set(key, { buildings, roads, obstacles: response.obstacles });
+      this.loaded.set(key, { buildings, roads, areas, obstacles: response.obstacles });
     }
 
     this.releaseWorker(worker);
@@ -226,7 +231,7 @@ export class CityStreamer {
   }
 
   private disposeTile(tile: LoadedTile): void {
-    for (const mesh of [tile.buildings, tile.roads]) {
+    for (const mesh of [tile.buildings, tile.roads, tile.areas]) {
       if (mesh === undefined) continue;
       this.root.remove(mesh);
       mesh.geometry.dispose();

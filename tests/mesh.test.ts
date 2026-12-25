@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { BuildingKind, RoadKind } from '@/world/features';
+import { AreaKind, BuildingKind, RoadKind } from '@/world/features';
 import type { GroundPoint } from '@/world/geo';
 import { buildTileGeometry, triangulate } from '@/world/mesh';
 import type { TileData } from '@/world/tiles';
@@ -121,6 +121,7 @@ describe('buildTileGeometry', () => {
         ],
       },
     ],
+    areas: [{ kind: AreaKind.Park, outline: L_SHAPE }],
   };
 
   it('emits matching position, normal and colour counts', () => {
@@ -140,7 +141,7 @@ describe('buildTileGeometry', () => {
     expect(buildings.positions.length).toBe((4 * 2 + 2) * 9);
   });
 
-  it('extrudes buildings from the ground to their height', () => {
+  it('sinks building walls below the backdrop and extrudes to their height', () => {
     const { buildings } = buildTileGeometry(tile);
 
     let lowest = Infinity;
@@ -151,8 +152,34 @@ describe('buildTileGeometry', () => {
       highest = Math.max(highest, y);
     }
 
-    expect(lowest).toBeCloseTo(0, 6);
+    // Walls start under the backdrop plane (-0.30) so no gap can show where a
+    // facade meets the ground, whatever land cover is or is not drawn there.
+    expect(lowest).toBeCloseTo(-0.35, 6);
+    expect(lowest).toBeLessThan(-0.3);
     expect(highest).toBeCloseTo(12, 6);
+  });
+
+  it('lays land cover flat, below the water and the roads', () => {
+    const { areas } = buildTileGeometry(tile);
+
+    expect(areas.positions.length).toBeGreaterThan(0);
+    for (let i = 1; i < areas.positions.length; i += 3) {
+      expect(areas.positions[i]).toBeCloseTo(-0.2, 6);
+    }
+  });
+
+  it('winds land cover to face the sky', () => {
+    const { areas } = buildTileGeometry(tile);
+
+    for (let i = 0; i + 8 < areas.positions.length; i += 9) {
+      const ax = areas.positions[i] ?? 0;
+      const az = areas.positions[i + 2] ?? 0;
+      const bx = areas.positions[i + 3] ?? 0;
+      const bz = areas.positions[i + 5] ?? 0;
+      const cx = areas.positions[i + 6] ?? 0;
+      const cz = areas.positions[i + 8] ?? 0;
+      expect((bz - az) * (cx - ax) - (bx - ax) * (cz - az)).toBeGreaterThan(0);
+    }
   });
 
   it('keeps roads flat and just above the ground', () => {
@@ -181,6 +208,7 @@ describe('buildTileGeometry', () => {
       id: { tx: 0, tz: 0 },
       buildings: [],
       roads: [],
+      areas: [],
     });
     expect(buildings.positions).toHaveLength(0);
     expect(roads.positions).toHaveLength(0);
@@ -191,6 +219,7 @@ describe('buildTileGeometry', () => {
       id: { tx: 0, tz: 0 },
       buildings: [{ height: 0, kind: BuildingKind.Generic, footprint: SQUARE }],
       roads: [],
+      areas: [],
     });
 
     let highest = -Infinity;

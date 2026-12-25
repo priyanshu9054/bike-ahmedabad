@@ -50,6 +50,7 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
       id: request.id,
       buildings: geometry.buildings,
       roads: geometry.roads,
+      areas: geometry.areas,
       obstacles: obstaclesOf(tile),
     };
   } catch (error) {
