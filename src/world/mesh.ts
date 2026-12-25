@@ -25,6 +25,15 @@ export interface GeometryBuffers {
   readonly positions: Float32Array;
   readonly normals: Float32Array;
   readonly colors: Float32Array;
+  /**
+   * Texture coordinates in metres, projected from world space.
+   *
+   * Keeping them in metres means a material decides how big its pattern is
+   * through `repeat`, and a wall shared between two buildings cannot show a
+   * seam: the projection depends only on where a vertex is, never on which
+   * feature emitted it.
+   */
+  readonly uvs: Float32Array;
 }
 
 export interface TileGeometry {
@@ -209,11 +218,32 @@ class SoupBuilder {
   }
 
   build(): GeometryBuffers {
-    return {
-      positions: new Float32Array(this.positions),
-      normals: new Float32Array(this.normals),
-      colors: new Float32Array(this.colors),
-    };
+    const positions = new Float32Array(this.positions);
+    const normals = new Float32Array(this.normals);
+
+    // World-space planar projection: ground-facing surfaces map from the x/z
+    // plane, walls from their own tangent and height. Doing it here rather
+    // than at each call site keeps every emitter free of texture concerns.
+    const uvs = new Float32Array((positions.length / 3) * 2);
+    for (let vertex = 0; vertex < positions.length / 3; vertex++) {
+      const px = positions[vertex * 3] ?? 0;
+      const py = positions[vertex * 3 + 1] ?? 0;
+      const pz = positions[vertex * 3 + 2] ?? 0;
+      const nx = normals[vertex * 3] ?? 0;
+      const ny = normals[vertex * 3 + 1] ?? 0;
+      const nz = normals[vertex * 3 + 2] ?? 0;
+
+      if (Math.abs(ny) > 0.7) {
+        uvs[vertex * 2] = px;
+        uvs[vertex * 2 + 1] = pz;
+      } else {
+        // Distance along the wall, and height up it.
+        uvs[vertex * 2] = px * nz - pz * nx;
+        uvs[vertex * 2 + 1] = py;
+      }
+    }
+
+    return { positions, normals, colors: new Float32Array(this.colors), uvs };
   }
 }
 

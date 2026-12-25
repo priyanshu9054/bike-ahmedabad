@@ -8,7 +8,7 @@
  * city. By the time the descent finishes there is a city to land in.
  */
 
-import { BufferAttribute, BufferGeometry, Group, Mesh, MeshLambertMaterial } from 'three';
+import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
 
 import '@/styles.css';
 
@@ -56,9 +56,15 @@ function addWaterMesh(parent: Group, bodies: Awaited<ReturnType<typeof loadWater
   geometry.setAttribute('position', new BufferAttribute(buffers.positions, 3));
   geometry.setAttribute('normal', new BufferAttribute(buffers.normals, 3));
   geometry.setAttribute('color', new BufferAttribute(buffers.colors, 3));
+  geometry.setAttribute('uv', new BufferAttribute(buffers.uvs, 2));
   geometry.computeBoundingSphere();
 
-  const mesh = new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true }));
+  // Water is the one smooth thing in the city, so it is the one surface that
+  // gets a low roughness and picks the sky up off its surface.
+  const mesh = new Mesh(
+    geometry,
+    new MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.05 }),
+  );
   mesh.receiveShadow = true;
   mesh.matrixAutoUpdate = false;
   mesh.updateMatrix();
@@ -92,7 +98,7 @@ async function boot(): Promise<void> {
   if (canvas === null || overlay === null) throw new Error('page markup is missing #view/#overlay');
 
   const { renderer, camera, scene, dispose: disposeViewport } = createViewport(canvas);
-  const environment = new Environment(scene);
+  const environment = new Environment(scene, renderer);
 
   const city = new Group();
   scene.add(city);

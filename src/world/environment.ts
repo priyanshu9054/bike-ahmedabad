@@ -12,6 +12,7 @@
 
 import {
   BackSide,
+  EquirectangularReflectionMapping,
   BufferAttribute,
   Color,
   DirectionalLight,
@@ -19,11 +20,14 @@ import {
   HemisphereLight,
   Mesh,
   MeshBasicMaterial,
-  MeshLambertMaterial,
+  MeshStandardMaterial,
+  PMREMGenerator,
   PlaneGeometry,
   SphereGeometry,
+  Texture,
   type Object3D,
   type Scene,
+  type WebGLRenderer,
 } from 'three';
 
 /** Afternoon haze over the city; also the fog and sky-horizon colour. */
@@ -61,6 +65,42 @@ const SHADOW_MAP_SIZE = 2048;
 /** Where the sun sits relative to the rider. Mid-afternoon, from the south-west. */
 const SUN_OFFSET = { east: -320, height: 520, south: 280 } as const;
 
+/**
+ * An equirectangular sky, drawn on a canvas and pre-filtered for image-based
+ * lighting.
+ *
+ * Standard materials need something to reflect or they come out dead flat.
+ * The dome itself cannot do that job — it is geometry, not an environment —
+ * so the same gradient is painted into a small texture and handed to the
+ * scene. A shaded wall picks up sky from above and warm ground bounce from
+ * below, which is the difference between masonry and grey card.
+ */
+function skyEnvironment(renderer: WebGLRenderer): Texture {
+  const element = document.createElement('canvas');
+  element.width = 16;
+  element.height = 64;
+  const context = element.getContext('2d');
+  if (context === null) throw new Error('2d canvas is unavailable');
+
+  const gradient = context.createLinearGradient(0, 0, 0, element.height);
+  gradient.addColorStop(0, '#6f9ec4');
+  gradient.addColorStop(0.46, '#c9ccc8');
+  gradient.addColorStop(0.54, '#bdb0a0');
+  gradient.addColorStop(1, '#8d8071');
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, element.width, element.height);
+
+  const source = new Texture(element);
+  source.mapping = EquirectangularReflectionMapping;
+  source.needsUpdate = true;
+
+  const pmrem = new PMREMGenerator(renderer);
+  const target = pmrem.fromEquirectangular(source);
+  pmrem.dispose();
+  source.dispose();
+  return target.texture;
+}
+
 /** Build a dome whose vertex colours fade from zenith to haze at the horizon. */
 function makeSkyDome(): Mesh {
   const geometry = new SphereGeometry(6_000, 24, 16);
@@ -96,17 +136,23 @@ export class Environment {
 
   private readonly dome: Mesh;
   private readonly ground: Mesh;
+  private readonly environmentMap: Texture;
 
-  constructor(private readonly scene: Scene) {
+  constructor(
+    private readonly scene: Scene,
+    renderer: WebGLRenderer,
+  ) {
     scene.background = new Color(HAZE);
     scene.fog = new Fog(HAZE, FOG_NEAR_M, FOG_FAR_M);
+    this.environmentMap = skyEnvironment(renderer);
+    scene.environment = this.environmentMap;
 
     this.dome = makeSkyDome();
     scene.add(this.dome);
 
     this.ground = new Mesh(
       new PlaneGeometry(GROUND_RADIUS_M * 2, GROUND_RADIUS_M * 2),
-      new MeshLambertMaterial({ color: GROUND }),
+      new MeshStandardMaterial({ color: GROUND, roughness: 1, metalness: 0 }),
     );
     this.ground.rotation.x = -Math.PI / 2;
     // Bottom of the stack, by a wide enough margin that nothing z-fights with
@@ -119,7 +165,9 @@ export class Environment {
     // Sky fill. This is the only light a north-facing wall gets, so it cannot
     // go much lower without the shaded side of every building reading as
     // black — which, under a filmic curve, is exactly what happens.
-    scene.add(new HemisphereLight(SKY_FILL, GROUND_BOUNCE, 1.3));
+    // Lower than it was: the environment map now does most of the ambient
+    // work, and stacking both over-lights every shaded face.
+    scene.add(new HemisphereLight(SKY_FILL, GROUND_BOUNCE, 0.55));
 
     // Mid-afternoon sun from the south-west, the direction Ahmedabad's light
     // comes from for most of the riding day.
@@ -165,6 +213,8 @@ export class Environment {
   }
 
   dispose(): void {
+    this.scene.environment = null;
+    this.environmentMap.dispose();
     for (const mesh of [this.dome, this.ground]) {
       this.scene.remove(mesh);
       mesh.geometry.dispose();

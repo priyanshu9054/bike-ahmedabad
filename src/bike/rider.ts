@@ -13,7 +13,7 @@ import {
   CylinderGeometry,
   Group,
   Mesh,
-  MeshLambertMaterial,
+  MeshStandardMaterial,
   TorusGeometry,
   type Object3D,
 } from 'three';
@@ -24,11 +24,11 @@ const WHEEL_RADIUS_M = 0.34;
 
 /** Shared materials: one of each, reused by every part. */
 const MATERIALS = {
-  frame: new MeshLambertMaterial({ color: 0x1f6f8b }),
-  tyre: new MeshLambertMaterial({ color: 0x1c1c1e }),
-  metal: new MeshLambertMaterial({ color: 0xb8bcc2 }),
-  shirt: new MeshLambertMaterial({ color: 0xe4572e }),
-  skin: new MeshLambertMaterial({ color: 0x9c6644 }),
+  frame: new MeshStandardMaterial({ color: 0x1f6f8b, roughness: 0.5, metalness: 0.3 }),
+  tyre: new MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.9 }),
+  metal: new MeshStandardMaterial({ color: 0xb8bcc2, roughness: 0.35, metalness: 0.7 }),
+  shirt: new MeshStandardMaterial({ color: 0xe4572e, roughness: 0.8 }),
+  skin: new MeshStandardMaterial({ color: 0x9c6644, roughness: 0.75 }),
 } as const;
 
 function wheel(): Mesh {

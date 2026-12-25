@@ -13,7 +13,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   Mesh,
-  MeshLambertMaterial,
+  MeshStandardMaterial,
   type Material,
   type Object3D,
 } from 'three';
@@ -21,6 +21,7 @@ import {
 import { TILE_SIZE_M } from '@/config/city';
 import type { GroundPoint } from '@/world/geo';
 import type { GeometryBuffers } from '@/world/mesh';
+import { facadeTexture, groundTexture, roadTexture } from '@/world/textures';
 import {
   isInsideGrid,
   tileKey,
@@ -61,6 +62,7 @@ function makeMesh(buffers: GeometryBuffers, material: Material, casts: boolean):
   geometry.setAttribute('position', new BufferAttribute(buffers.positions, 3));
   geometry.setAttribute('normal', new BufferAttribute(buffers.normals, 3));
   geometry.setAttribute('color', new BufferAttribute(buffers.colors, 3));
+  geometry.setAttribute('uv', new BufferAttribute(buffers.uvs, 2));
   geometry.computeBoundingSphere();
 
   const mesh = new Mesh(geometry, material);
@@ -81,10 +83,37 @@ export class CityStreamer {
   private readonly idleWorkers: Worker[] = [];
   private readonly knownTiles: ReadonlySet<string> | undefined;
 
-  private readonly buildingMaterial = new MeshLambertMaterial({ vertexColors: true });
-  private readonly roadMaterial = new MeshLambertMaterial({ vertexColors: true });
-  private readonly areaMaterial = new MeshLambertMaterial({ vertexColors: true });
-  private readonly propMaterial = new MeshLambertMaterial({ vertexColors: true });
+  /**
+   * Standard rather than Lambert, so the sky environment contributes a real
+   * ambient and a little sheen. Everything here is rough, unpolished
+   * masonry and tarmac, so metalness stays at zero throughout.
+   */
+  private readonly buildingMaterial = new MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.92,
+    metalness: 0,
+    map: facadeTexture(),
+  });
+
+  private readonly roadMaterial = new MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.96,
+    metalness: 0,
+    map: roadTexture(),
+  });
+
+  private readonly areaMaterial = new MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 1,
+    metalness: 0,
+    map: groundTexture(),
+  });
+
+  private readonly propMaterial = new MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.85,
+    metalness: 0,
+  });
 
   private disposed = false;
 
@@ -163,6 +192,9 @@ export class CityStreamer {
     for (const worker of this.workers) worker.terminate();
     for (const tile of this.loaded.values()) this.disposeTile(tile);
     this.loaded.clear();
+    this.buildingMaterial.map?.dispose();
+    this.roadMaterial.map?.dispose();
+    this.areaMaterial.map?.dispose();
     this.buildingMaterial.dispose();
     this.roadMaterial.dispose();
     this.areaMaterial.dispose();
