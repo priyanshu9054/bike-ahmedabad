@@ -22,6 +22,7 @@ export interface BuildTileResponse {
   readonly buildings: GeometryBuffers;
   readonly roads: GeometryBuffers;
   readonly areas: GeometryBuffers;
+  readonly props: GeometryBuffers;
   /**
    * Axis-aligned footprint bounds, four floats per building
    * (`minX, minZ, maxX, maxZ`), used for collision without re-reading the tile.
@@ -51,6 +52,9 @@ export function transferablesOf(response: WorkerResponse): Transferable[] {
     response.areas.positions.buffer,
     response.areas.normals.buffer,
     response.areas.colors.buffer,
+    response.props.positions.buffer,
+    response.props.normals.buffer,
+    response.props.colors.buffer,
     response.obstacles.buffer,
   ] as Transferable[];
 }

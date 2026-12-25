@@ -68,6 +68,7 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
       buildings: geometry.buildings,
       roads: geometry.roads,
       areas: geometry.areas,
+      props: geometry.props,
       obstacles: obstaclesOf(tile),
     };
   } catch (error) {

@@ -44,6 +44,7 @@ interface LoadedTile {
   readonly buildings: Mesh | undefined;
   readonly roads: Mesh | undefined;
   readonly areas: Mesh | undefined;
+  readonly props: Mesh | undefined;
   /** Footprint bounds, four floats per building. */
   readonly obstacles: Float32Array;
 }
@@ -83,6 +84,7 @@ export class CityStreamer {
   private readonly buildingMaterial = new MeshLambertMaterial({ vertexColors: true });
   private readonly roadMaterial = new MeshLambertMaterial({ vertexColors: true });
   private readonly areaMaterial = new MeshLambertMaterial({ vertexColors: true });
+  private readonly propMaterial = new MeshLambertMaterial({ vertexColors: true });
 
   private disposed = false;
 
@@ -164,6 +166,7 @@ export class CityStreamer {
     this.buildingMaterial.dispose();
     this.roadMaterial.dispose();
     this.areaMaterial.dispose();
+    this.propMaterial.dispose();
   }
 
   private distanceToTile(id: TileId, centre: GroundPoint): number {
@@ -216,10 +219,11 @@ export class CityStreamer {
       const buildings = makeMesh(response.buildings, this.buildingMaterial, true);
       const roads = makeMesh(response.roads, this.roadMaterial, false);
       const areas = makeMesh(response.areas, this.areaMaterial, false);
-      for (const mesh of [buildings, roads, areas]) {
+      const props = makeMesh(response.props, this.propMaterial, true);
+      for (const mesh of [buildings, roads, areas, props]) {
         if (mesh !== undefined) this.root.add(mesh);
       }
-      this.loaded.set(key, { buildings, roads, areas, obstacles: response.obstacles });
+      this.loaded.set(key, { buildings, roads, areas, props, obstacles: response.obstacles });
     }
 
     this.releaseWorker(worker);
@@ -231,7 +235,7 @@ export class CityStreamer {
   }
 
   private disposeTile(tile: LoadedTile): void {
-    for (const mesh of [tile.buildings, tile.roads, tile.areas]) {
+    for (const mesh of [tile.buildings, tile.roads, tile.areas, tile.props]) {
       if (mesh === undefined) continue;
       this.root.remove(mesh);
       mesh.geometry.dispose();

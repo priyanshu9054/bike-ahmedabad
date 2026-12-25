@@ -135,10 +135,33 @@ describe('buildTileGeometry', () => {
     }
   });
 
-  it('builds a wall quad per edge plus a roof', () => {
+  it('builds a wall quad per storey per edge, plus a roof', () => {
     const { buildings } = buildTileGeometry(tile);
-    // 4 edges x 2 triangles, plus 2 roof triangles, at 9 floats each.
-    expect(buildings.positions.length).toBe((4 * 2 + 2) * 9);
+    // The fixture is 12 m tall, so four storeys at 3.2 m apiece: 4 edges x
+    // 4 storeys x 2 triangles, plus 2 roof triangles, at 9 floats each.
+    const storeys = Math.round(12 / 3.2);
+    expect(buildings.positions.length).toBe((4 * storeys * 2 + 2) * 9);
+  });
+
+  it('tints buildings apart from one another', () => {
+    // Two identical buildings in different places must not come out the same
+    // colour, or a terrace reads as one slab.
+    const near = buildTileGeometry({
+      ...tile,
+      buildings: [{ height: 12, kind: BuildingKind.Residential, footprint: SQUARE }],
+    });
+    const far = buildTileGeometry({
+      ...tile,
+      buildings: [
+        {
+          height: 12,
+          kind: BuildingKind.Residential,
+          footprint: SQUARE.map((p) => ({ x: p.x + 400, z: p.z + 400 })),
+        },
+      ],
+    });
+
+    expect(near.buildings.colors[0]).not.toBeCloseTo(far.buildings.colors[0] ?? -1, 5);
   });
 
   it('sinks building walls below the backdrop and extrudes to their height', () => {
