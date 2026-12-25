@@ -1,0 +1,121 @@
+/**
+ * The bike and rider you see from behind.
+ *
+ * Built from primitives rather than a loaded model: at chase distance the
+ * silhouette is what reads, and this keeps the download to nothing. The wheels
+ * roll at the true rate for the current speed, which is the detail that stops
+ * the bike looking like it is skating.
+ */
+
+import {
+  BoxGeometry,
+  CapsuleGeometry,
+  CylinderGeometry,
+  Group,
+  Mesh,
+  MeshLambertMaterial,
+  TorusGeometry,
+  type Object3D,
+} from 'three';
+
+import { type BikeState } from '@/bike/physics';
+
+const WHEEL_RADIUS_M = 0.34;
+
+/** Shared materials: one of each, reused by every part. */
+const MATERIALS = {
+  frame: new MeshLambertMaterial({ color: 0x1f6f8b }),
+  tyre: new MeshLambertMaterial({ color: 0x1c1c1e }),
+  metal: new MeshLambertMaterial({ color: 0xb8bcc2 }),
+  shirt: new MeshLambertMaterial({ color: 0xe4572e }),
+  skin: new MeshLambertMaterial({ color: 0x9c6644 }),
+} as const;
+
+function wheel(): Mesh {
+  const mesh = new Mesh(new TorusGeometry(WHEEL_RADIUS_M, 0.045, 8, 20), MATERIALS.tyre);
+  // A torus lies in the xy plane; stand it up to roll along z.
+  mesh.rotation.y = Math.PI / 2;
+  return mesh;
+}
+
+export class Rider {
+  readonly object = new Group();
+
+  private readonly lean = new Group();
+  private readonly frontWheel = new Group();
+  private readonly rearWheel: Mesh;
+  private readonly frontWheelMesh: Mesh;
+  private readonly handlebars: Object3D;
+
+  private rollAngle = 0;
+
+  constructor() {
+    this.object.add(this.lean);
+
+    // Rear wheel sits behind the bottom bracket.
+    this.rearWheel = wheel();
+    this.rearWheel.position.set(0, WHEEL_RADIUS_M, 0.52);
+    this.lean.add(this.rearWheel);
+
+    // Front wheel hangs off a steering group so the bars can turn with it.
+    this.frontWheelMesh = wheel();
+    this.frontWheelMesh.position.y = WHEEL_RADIUS_M;
+    this.frontWheel.position.set(0, 0, -0.53);
+    this.frontWheel.add(this.frontWheelMesh);
+    this.lean.add(this.frontWheel);
+
+    const downTube = new Mesh(new CapsuleGeometry(0.035, 0.85, 4, 8), MATERIALS.frame);
+    downTube.position.set(0, 0.6, 0.02);
+    downTube.rotation.x = Math.PI / 2.35;
+    this.lean.add(downTube);
+
+    const seatTube = new Mesh(new CapsuleGeometry(0.033, 0.42, 4, 8), MATERIALS.frame);
+    seatTube.position.set(0, 0.73, 0.33);
+    seatTube.rotation.x = -0.25;
+    this.lean.add(seatTube);
+
+    const saddle = new Mesh(new BoxGeometry(0.1, 0.05, 0.26), MATERIALS.tyre);
+    saddle.position.set(0, 0.97, 0.33);
+    this.lean.add(saddle);
+
+    const forks = new Mesh(new CapsuleGeometry(0.028, 0.72, 4, 8), MATERIALS.metal);
+    forks.position.set(0, 0.38, -0.02);
+    forks.rotation.x = -0.18;
+    this.frontWheel.add(forks);
+
+    this.handlebars = new Mesh(new CylinderGeometry(0.022, 0.022, 0.52, 8), MATERIALS.metal);
+    this.handlebars.position.set(0, 0.98, 0.05);
+    this.handlebars.rotation.z = Math.PI / 2;
+    this.frontWheel.add(this.handlebars);
+
+    // Rider: a torso leaning onto the bars, with a head above it.
+    const torso = new Mesh(new CapsuleGeometry(0.17, 0.42, 4, 10), MATERIALS.shirt);
+    torso.position.set(0, 1.18, 0.2);
+    torso.rotation.x = 0.46;
+    this.lean.add(torso);
+
+    const head = new Mesh(new CapsuleGeometry(0.11, 0.08, 4, 10), MATERIALS.skin);
+    head.position.set(0, 1.49, 0.02);
+    this.lean.add(head);
+  }
+
+  /**
+   * Pose the bike for the current state.
+   *
+   * @param dt Seconds since the last frame, used to roll the wheels.
+   */
+  update(state: BikeState, dt: number, steer: number): void {
+    this.object.position.set(state.x, 0, state.z);
+    // Positive rotation about +y turns anticlockwise seen from above, while
+    // heading is measured clockwise from north.
+    this.object.rotation.y = -state.heading;
+
+    this.lean.rotation.z = state.lean;
+
+    this.rollAngle -= (state.speed / WHEEL_RADIUS_M) * dt;
+    this.rearWheel.rotation.x = this.rollAngle;
+    this.frontWheelMesh.rotation.x = this.rollAngle;
+
+    this.frontWheel.rotation.y = -steer * 0.42;
+  }
+}

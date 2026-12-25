@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#c9ccc8" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Bike Ahmedabad" />
+    <meta name="format-detection" content="telephone=no" />
+
+    <title>Ride a bike through Ahmedabad</title>
+    <meta
+      name="description"
+      content="Fly over Ahmedabad, land on a bike and ride anywhere — the walled city, the Sabarmati riverfront, Kankaria. Built from real OpenStreetMap geometry."
+    />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Ride a bike through Ahmedabad" />
+    <meta
+      property="og:description"
+      content="Fly over Ahmedabad, land on a bike and ride anywhere, right in your browser."
+    />
+  </head>
+
+  <body>
+    <canvas id="view"></canvas>
+    <div id="overlay"></div>
+
+    <noscript>
+      <p class="noscript">
+        This is a 3D bike ride through Ahmedabad, so it needs JavaScript and WebGL to run.
+      </p>
+    </noscript>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

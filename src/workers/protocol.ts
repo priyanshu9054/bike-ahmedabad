@@ -1,0 +1,52 @@
+/**
+ * Message contract between the main thread and the tile builder worker.
+ *
+ * The worker receives a raw tile file and returns vertex buffers. Every
+ * `Float32Array` in a reply is listed as transferable, so the main thread
+ * adopts the memory instead of copying it.
+ */
+
+import type { GeometryBuffers } from '@/world/mesh';
+import type { TileId } from '@/world/tiles';
+
+export interface BuildTileRequest {
+  readonly type: 'build';
+  readonly id: TileId;
+  /** The tile's `.bin` contents. Transferred, so the sender loses access. */
+  readonly buffer: ArrayBuffer;
+}
+
+export interface BuildTileResponse {
+  readonly type: 'built';
+  readonly id: TileId;
+  readonly buildings: GeometryBuffers;
+  readonly roads: GeometryBuffers;
+  /**
+   * Axis-aligned footprint bounds, four floats per building
+   * (`minX, minZ, maxX, maxZ`), used for collision without re-reading the tile.
+   */
+  readonly obstacles: Float32Array;
+}
+
+export interface BuildTileFailure {
+  readonly type: 'failed';
+  readonly id: TileId;
+  readonly reason: string;
+}
+
+export type WorkerRequest = BuildTileRequest;
+export type WorkerResponse = BuildTileResponse | BuildTileFailure;
+
+/** Collect the transferable buffers in a reply. */
+export function transferablesOf(response: WorkerResponse): Transferable[] {
+  if (response.type === 'failed') return [];
+  return [
+    response.buildings.positions.buffer,
+    response.buildings.normals.buffer,
+    response.buildings.colors.buffer,
+    response.roads.positions.buffer,
+    response.roads.normals.buffer,
+    response.roads.colors.buffer,
+    response.obstacles.buffer,
+  ] as Transferable[];
+}

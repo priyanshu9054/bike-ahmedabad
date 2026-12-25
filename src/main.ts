@@ -1,0 +1,148 @@
+/**
+ * Entry point: wires the city, the bike and the camera together and starts the
+ * loop.
+ *
+ * Startup order matters. The manifest and water file are fetched first so the
+ * streamer knows which tiles exist and never asks for one that does not, then
+ * the first ring of tiles is requested while the camera is still high over the
+ * city. By the time the descent finishes there is a city to land in.
+ */
+
+import { BufferAttribute, BufferGeometry, Group, Mesh, MeshLambertMaterial } from 'three';
+
+import '@/styles.css';
+
+import { SPAWN } from '@/config/city';
+import { createBike, step as stepBike, type BikeState } from '@/bike/physics';
+import { Rider } from '@/bike/rider';
+import { CameraDirector } from '@/camera/director';
+import { Controls } from '@/core/input';
+import { GameLoop } from '@/core/loop';
+import { createViewport } from '@/core/renderer';
+import { project } from '@/world/geo';
+import { Environment } from '@/world/environment';
+import { buildWaterGeometry } from '@/world/mesh';
+import { CityStreamer } from '@/world/streamer';
+import { loadWater } from '@/world/water';
+import { Hud } from '@/ui/hud';
+import { Intro } from '@/ui/intro';
+
+/** Shape of `city/index.json`, written by the fetch script. */
+interface CityManifest {
+  readonly tiles: readonly string[];
+}
+
+/** Heading the rider starts on: south, along the riverfront promenade. */
+const SPAWN_HEADING = 2.96;
+
+async function loadManifest(): Promise<readonly string[] | undefined> {
+  try {
+    const response = await fetch('city/index.json');
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const manifest = (await response.json()) as CityManifest;
+    return manifest.tiles;
+  } catch (error) {
+    // Without a manifest the streamer still works; it just probes for tiles.
+    console.warn('city manifest unavailable, falling back to probing:', error);
+    return undefined;
+  }
+}
+
+function addWaterMesh(parent: Group, bodies: Awaited<ReturnType<typeof loadWater>>): void {
+  const buffers = buildWaterGeometry(bodies);
+  if (buffers.positions.length === 0) return;
+
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(buffers.positions, 3));
+  geometry.setAttribute('normal', new BufferAttribute(buffers.normals, 3));
+  geometry.setAttribute('color', new BufferAttribute(buffers.colors, 3));
+  geometry.computeBoundingSphere();
+
+  const mesh = new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true }));
+  mesh.matrixAutoUpdate = false;
+  mesh.updateMatrix();
+  parent.add(mesh);
+}
+
+async function boot(): Promise<void> {
+  const canvas = document.querySelector<HTMLCanvasElement>('#view');
+  const overlay = document.querySelector<HTMLElement>('#overlay');
+  if (canvas === null || overlay === null) throw new Error('page markup is missing #view/#overlay');
+
+  const { renderer, camera, scene, dispose: disposeViewport } = createViewport(canvas);
+  const environment = new Environment(scene);
+
+  const city = new Group();
+  scene.add(city);
+
+  const spawn = project(SPAWN);
+  let bike: BikeState = createBike(spawn.x, spawn.z, SPAWN_HEADING);
+
+  const rider = new Rider();
+  scene.add(rider.object);
+
+  const director = new CameraDirector(camera, spawn);
+  const controls = new Controls(canvas);
+  const hud = new Hud(overlay);
+  const intro = new Intro(overlay, { onSkip: () => director.skipApproach() });
+
+  // Fetch the manifest and water before the first tile request.
+  const [tiles, water] = await Promise.all([
+    loadManifest(),
+    loadWater().catch((error: unknown) => {
+      console.warn('water data unavailable:', error);
+      return [];
+    }),
+  ]);
+
+  addWaterMesh(city, water);
+
+  const streamer = new CityStreamer(city, tiles);
+  streamer.update(bike);
+
+  const loop = new GameLoop({
+    update: (dt) => {
+      const input = controls.sample();
+
+      // Nothing to steer until the rider has actually landed.
+      if (director.currentPhase() === 'riding') {
+        bike = stepBike(bike, input, dt, streamer.obstaclesNear(bike));
+      }
+
+      director.update(bike, dt);
+    },
+
+    render: (dt) => {
+      const input = controls.sample();
+      rider.update(bike, dt, input.steer);
+
+      streamer.update(bike);
+      environment.follow(camera);
+
+      intro.setProgress(director.approachProgress());
+      if (!intro.isDismissed() && (controls.hasEngaged() || director.approachProgress() >= 0.92)) {
+        intro.dismiss();
+      }
+
+      const riding = director.currentPhase() === 'riding';
+      hud.setVisible(riding);
+      if (riding) hud.update(bike, streamer.stats());
+
+      renderer.render(scene, camera);
+    },
+  });
+
+  loop.start();
+
+  // Release GPU and worker resources if the page is torn down (dev hot reload).
+  window.addEventListener('pagehide', () => {
+    loop.stop();
+    streamer.dispose();
+    controls.dispose();
+    environment.dispose();
+    hud.dispose();
+    disposeViewport();
+  });
+}
+
+void boot();

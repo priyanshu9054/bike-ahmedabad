@@ -1,0 +1,202 @@
+import { describe, expect, it } from 'vitest';
+
+import { BuildingKind, RoadKind } from '@/world/features';
+import type { GroundPoint } from '@/world/geo';
+import { buildTileGeometry, triangulate } from '@/world/mesh';
+import type { TileData } from '@/world/tiles';
+
+const SQUARE: GroundPoint[] = [
+  { x: 0, z: 0 },
+  { x: 10, z: 0 },
+  { x: 10, z: 10 },
+  { x: 0, z: 10 },
+];
+
+/** An L, which has one reflex vertex and so cannot be fan-triangulated blindly. */
+const L_SHAPE: GroundPoint[] = [
+  { x: 0, z: 0 },
+  { x: 20, z: 0 },
+  { x: 20, z: 8 },
+  { x: 8, z: 8 },
+  { x: 8, z: 20 },
+  { x: 0, z: 20 },
+];
+
+/** Area of a triangle fan built from an index list. */
+function triangulatedArea(ring: readonly GroundPoint[], indices: readonly number[]): number {
+  let total = 0;
+  for (let i = 0; i + 2 < indices.length; i += 3) {
+    const a = ring[indices[i] ?? -1];
+    const b = ring[indices[i + 1] ?? -1];
+    const c = ring[indices[i + 2] ?? -1];
+    if (a === undefined || b === undefined || c === undefined) continue;
+    total += Math.abs((b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z)) / 2;
+  }
+  return total;
+}
+
+/**
+ * Upward component of a triangle's face normal. Positive means the face is
+ * wound to be seen from above, which is the only way a cap survives culling.
+ */
+function upwardNormal(
+  ring: readonly GroundPoint[],
+  indices: readonly number[],
+  at: number,
+): number {
+  const a = ring[indices[at] ?? -1];
+  const b = ring[indices[at + 1] ?? -1];
+  const c = ring[indices[at + 2] ?? -1];
+  if (a === undefined || b === undefined || c === undefined) return 0;
+  return (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z);
+}
+
+describe('triangulate', () => {
+  it('ignores degenerate rings', () => {
+    expect(triangulate([])).toEqual([]);
+    expect(triangulate([{ x: 0, z: 0 }])).toEqual([]);
+    expect(triangulate(SQUARE.slice(0, 2))).toEqual([]);
+  });
+
+  it('cuts a square into two triangles', () => {
+    const indices = triangulate(SQUARE);
+    expect(indices).toHaveLength(6);
+    expect(triangulatedArea(SQUARE, indices)).toBeCloseTo(100, 6);
+  });
+
+  it('produces n-2 triangles for a convex ring', () => {
+    const pentagon: GroundPoint[] = [
+      { x: 0, z: 0 },
+      { x: 10, z: -4 },
+      { x: 18, z: 4 },
+      { x: 9, z: 12 },
+      { x: -2, z: 7 },
+    ];
+    expect(triangulate(pentagon)).toHaveLength((pentagon.length - 2) * 3);
+  });
+
+  it('preserves the area of a concave ring', () => {
+    const indices = triangulate(L_SHAPE);
+    // The L is 20x8 plus 8x12 = 160 + 96.
+    expect(triangulatedArea(L_SHAPE, indices)).toBeCloseTo(256, 6);
+  });
+
+  it('gives the same result whichever way the ring winds', () => {
+    const clockwise = [...SQUARE].reverse();
+    expect(triangulatedArea(clockwise, triangulate(clockwise))).toBeCloseTo(100, 6);
+  });
+
+  it('winds every triangle to face upwards', () => {
+    // A cap wound the other way is invisible: three.js culls it, and the
+    // Sabarmati renders as bare ground.
+    for (const ring of [SQUARE, [...SQUARE].reverse(), L_SHAPE]) {
+      const indices = triangulate(ring);
+      expect(indices.length).toBeGreaterThan(0);
+      for (let at = 0; at + 2 < indices.length; at += 3) {
+        expect(upwardNormal(ring, indices, at)).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('returns indices that are all in range', () => {
+    for (const index of triangulate(L_SHAPE)) {
+      expect(index).toBeGreaterThanOrEqual(0);
+      expect(index).toBeLessThan(L_SHAPE.length);
+    }
+  });
+});
+
+describe('buildTileGeometry', () => {
+  const tile: TileData = {
+    id: { tx: 0, tz: 0 },
+    buildings: [{ height: 12, kind: BuildingKind.Residential, footprint: SQUARE }],
+    roads: [
+      {
+        width: 8,
+        kind: RoadKind.Residential,
+        centreline: [
+          { x: 0, z: 40 },
+          { x: 50, z: 40 },
+          { x: 100, z: 45 },
+        ],
+      },
+    ],
+  };
+
+  it('emits matching position, normal and colour counts', () => {
+    const { buildings, roads } = buildTileGeometry(tile);
+
+    for (const buffers of [buildings, roads]) {
+      expect(buffers.positions.length).toBe(buffers.normals.length);
+      expect(buffers.positions.length).toBe(buffers.colors.length);
+      // Three floats per vertex, three vertices per triangle.
+      expect(buffers.positions.length % 9).toBe(0);
+    }
+  });
+
+  it('builds a wall quad per edge plus a roof', () => {
+    const { buildings } = buildTileGeometry(tile);
+    // 4 edges x 2 triangles, plus 2 roof triangles, at 9 floats each.
+    expect(buildings.positions.length).toBe((4 * 2 + 2) * 9);
+  });
+
+  it('extrudes buildings from the ground to their height', () => {
+    const { buildings } = buildTileGeometry(tile);
+
+    let lowest = Infinity;
+    let highest = -Infinity;
+    for (let i = 1; i < buildings.positions.length; i += 3) {
+      const y = buildings.positions[i] ?? 0;
+      lowest = Math.min(lowest, y);
+      highest = Math.max(highest, y);
+    }
+
+    expect(lowest).toBeCloseTo(0, 6);
+    expect(highest).toBeCloseTo(12, 6);
+  });
+
+  it('keeps roads flat and just above the ground', () => {
+    const { roads } = buildTileGeometry(tile);
+
+    for (let i = 1; i < roads.positions.length; i += 3) {
+      expect(roads.positions[i]).toBeCloseTo(0.03, 6);
+    }
+  });
+
+  it('produces normalised normals', () => {
+    const { buildings } = buildTileGeometry(tile);
+
+    for (let i = 0; i + 2 < buildings.normals.length; i += 3) {
+      const length = Math.hypot(
+        buildings.normals[i] ?? 0,
+        buildings.normals[i + 1] ?? 0,
+        buildings.normals[i + 2] ?? 0,
+      );
+      expect(length).toBeCloseTo(1, 6);
+    }
+  });
+
+  it('returns empty buffers for an empty tile', () => {
+    const { buildings, roads } = buildTileGeometry({
+      id: { tx: 0, tz: 0 },
+      buildings: [],
+      roads: [],
+    });
+    expect(buildings.positions).toHaveLength(0);
+    expect(roads.positions).toHaveLength(0);
+  });
+
+  it('enforces a minimum building height so nothing is flat', () => {
+    const { buildings } = buildTileGeometry({
+      id: { tx: 0, tz: 0 },
+      buildings: [{ height: 0, kind: BuildingKind.Generic, footprint: SQUARE }],
+      roads: [],
+    });
+
+    let highest = -Infinity;
+    for (let i = 1; i < buildings.positions.length; i += 3) {
+      highest = Math.max(highest, buildings.positions[i] ?? 0);
+    }
+    expect(highest).toBeGreaterThan(1);
+  });
+});
