@@ -33,10 +33,20 @@ export async function loadPropGeometries(
   const gltf = await loader.loadAsync(path);
 
   const byName = new Map<string, BufferGeometry>();
+  gltf.scene.updateMatrixWorld(true);
+
   gltf.scene.traverse((node: Object3D) => {
     const mesh = node as Mesh;
     if (mesh.isMesh !== true) return;
-    byName.set(node.name, mesh.geometry);
+
+    // Bake the node's transform into the geometry. Instancing composes its
+    // own matrix from a placement and never looks at the node, so a model
+    // exported with its origin anywhere but (0, 0, 0) would otherwise be
+    // drawn at the wrong height — sunk into the pavement, usually.
+    const geometry = mesh.geometry.clone();
+    geometry.applyMatrix4(mesh.matrixWorld);
+    geometry.computeBoundingSphere();
+    byName.set(node.name, geometry);
   });
 
   return PROP_MODEL_NAMES.map((name) => byName.get(name));

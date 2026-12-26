@@ -98,7 +98,13 @@ def paint(obj, colour) -> None:
 
 
 def join(name, parts):
-    """Join parts into one object, origin at the ground under its centre."""
+    """Join parts into one object, with its origin at the world origin.
+
+    `join` would otherwise leave the origin wherever the first part sat, so
+    the mesh is stored relative to that and the node carries the difference.
+    Instancing reads geometry without its node transform, which would put
+    every copy at the wrong height.
+    """
     bpy.ops.object.select_all(action="DESELECT")
     for part in parts:
         part.select_set(True)
@@ -108,6 +114,9 @@ def join(name, parts):
     obj = bpy.context.active_object
     obj.name = name
     obj.data.color_attributes.active_color_index = 0
+
+    bpy.context.scene.cursor.location = (0.0, 0.0, 0.0)
+    bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
     return obj
 
 
