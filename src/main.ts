@@ -27,7 +27,7 @@ import { Crowd } from '@/world/crowd';
 import type { LoadedModel } from '@/world/models';
 import { PropKind } from '@/world/features';
 import { loadModel, loadModels, PEOPLE_MODELS, VehicleModel } from '@/world/models';
-import { loadPropGeometries } from '@/world/props';
+import { loadPropModels } from '@/world/props';
 import { loadWater } from '@/world/water';
 import { Hud } from '@/ui/hud';
 import { Intro } from '@/ui/intro';
@@ -138,9 +138,9 @@ async function boot(): Promise<void> {
 
   // The models are decoration: a failure here costs street furniture, not the
   // ride, so the city streams on regardless.
-  void loadPropGeometries()
-    .then((geometries) => {
-      streamer.setPropGeometries(geometries);
+  void loadPropModels()
+    .then((models) => {
+      streamer.setPropModels(models);
     })
     .catch((error: unknown) => {
       console.warn('street props unavailable:', error);

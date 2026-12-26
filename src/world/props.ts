@@ -11,8 +11,13 @@
  * rickshaw with a canopy, rather than the stack of boxes these were before.
  */
 
-import type { BufferGeometry, Mesh } from 'three';
-import { type Object3D } from 'three';
+import {
+  DoubleSide,
+  MeshStandardMaterial,
+  type BufferGeometry,
+  type Mesh,
+  type Object3D,
+} from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 import { PROP_MODEL_NAMES } from '@/world/features';
@@ -26,13 +31,27 @@ export const PROPS_PATH = 'models/props.glb';
  * still perfectly ridable without street furniture, and a failed decoration
  * should never cost anyone the game.
  */
-export async function loadPropGeometries(
+export interface PropModel {
+  readonly geometry: BufferGeometry;
+  readonly material: MeshStandardMaterial;
+}
+
+/**
+ * Load the prop models, indexed by kind.
+ *
+ * Each kind keeps the material it was exported with rather than sharing one:
+ * a tree's canopy is a sheet of alpha-cut cards and needs its atlas, while
+ * the rest ride on vertex colour. Anything with a texture is clipped rather
+ * than blended — a canopy sorted per fragment flickers as the rider moves —
+ * and drawn double-sided, since a card seen from behind is still a leaf.
+ */
+export async function loadPropModels(
   path: string = PROPS_PATH,
-): Promise<readonly (BufferGeometry | undefined)[]> {
+): Promise<readonly (PropModel | undefined)[]> {
   const loader = new GLTFLoader();
   const gltf = await loader.loadAsync(path);
 
-  const byName = new Map<string, BufferGeometry>();
+  const byName = new Map<string, PropModel>();
   gltf.scene.updateMatrixWorld(true);
 
   gltf.scene.traverse((node: Object3D) => {
@@ -46,7 +65,25 @@ export async function loadPropGeometries(
     const geometry = mesh.geometry.clone();
     geometry.applyMatrix4(mesh.matrixWorld);
     geometry.computeBoundingSphere();
-    byName.set(node.name, geometry);
+
+    const source = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    const material = new MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.85,
+      metalness: 0,
+    });
+
+    const textured = source as MeshStandardMaterial | undefined;
+    if (textured?.map !== null && textured?.map !== undefined) {
+      material.map = textured.map;
+      material.alphaTest = 0.45;
+      material.transparent = false;
+      material.side = DoubleSide;
+      // The atlas carries its own colour; vertex colour would tint it.
+      material.vertexColors = false;
+    }
+
+    byName.set(node.name, { geometry, material });
   });
 
   return PROP_MODEL_NAMES.map((name) => byName.get(name));

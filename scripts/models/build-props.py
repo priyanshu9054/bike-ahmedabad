@@ -29,6 +29,7 @@ import os
 import sys
 
 import bpy
+from mathutils import Vector
 
 # Metres. Blender's default unit matches the game's.
 OUTPUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "public", "models", "props.glb")
@@ -179,33 +180,147 @@ def build_rickshaw():
     return join("rickshaw", parts)
 
 
-def build_tree(index: int):
-    """Trunk with a layered canopy.
 
-    The clear trunk matters more than the canopy does. A street tree whose
-    foliage starts at head height reads as a bush dropped on the pavement and
-    fills the rider's view; a real one is pruned clear of the footway, so the
-    canopy sits above everything and the street stays open underneath.
+# --------------------------------------------------------------------------
+# Trees: a bark skeleton and a canopy of alpha-cut cards.
+#
+# One material for the lot, reading a 2x2 atlas: three foliage sprays and a
+# bark panel. Two materials would give the mesh two primitives, and an
+# instanced mesh can only draw one.
+# --------------------------------------------------------------------------
+
+FOLIAGE_TEXTURE = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "..", "public", "textures", "foliage.png"
+)
+
+#: Atlas cells, as (u0, v0) of each quadrant. Three sprays, then bark.
+SPRAY_CELLS = [(0.0, 0.5), (0.5, 0.5), (0.0, 0.0)]
+BARK_CELL = (0.5, 0.0)
+CELL_SIZE = 0.5
+
+
+def set_uvs(obj, cell, inset=0.0) -> None:
+    """Map every face of a part into one cell of the atlas."""
+    mesh = obj.data
+    layer = mesh.uv_layers.get("UVMap") or mesh.uv_layers.new(name="UVMap")
+
+    u0, v0 = cell
+    lo = inset
+    hi = CELL_SIZE - inset
+
+    for face in mesh.polygons:
+        for index, loop in enumerate(face.loop_indices):
+            # Corners of the cell, cycled so each quad covers the whole card.
+            corner = index % 4
+            u = lo if corner in (0, 3) else hi
+            v = lo if corner in (0, 1) else hi
+            layer.data[loop].uv = (u0 + u, v0 + v)
+
+
+def leaf_card(name, centre, direction, size, cell):
+    """One alpha-cut card of foliage, facing a given way."""
+    bpy.ops.mesh.primitive_plane_add(size=size, location=centre)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.rotation_euler = Vector(direction).to_track_quat("Z", "Y").to_euler()
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    set_uvs(obj, cell)
+    paint(obj, (1.0, 1.0, 1.0, 1.0))
+    return obj
+
+
+def foliage_material():
+    """One material, alpha-clipped, reading the spray and bark atlas."""
+    material = bpy.data.materials.new(name="foliage")
+    material.use_nodes = True
+    tree = material.node_tree
+    principled = tree.nodes.get("Principled BSDF")
+
+    image = tree.nodes.new("ShaderNodeTexImage")
+    image.image = bpy.data.images.load(FOLIAGE_TEXTURE)
+    tree.links.new(image.outputs["Color"], principled.inputs["Base Color"])
+    tree.links.new(image.outputs["Alpha"], principled.inputs["Alpha"])
+    principled.inputs["Roughness"].default_value = 0.85
+    principled.inputs["Metallic"].default_value = 0.0
+
+    # Cut-out rather than blended: a canopy sorted per fragment would flicker.
+    try:
+        material.blend_method = "CLIP"
+    except (AttributeError, TypeError):
+        pass
+    return material
+
+
+def build_tree(index: int):
+    """A trunk, a few boughs, and a canopy of foliage cards.
+
+    The canopy used to be three overlapping spheres, which is an opaque blob:
+    a real one is mostly holes, and the light coming through it is most of
+    what makes a street feel like a street. Cards scattered over a shell are
+    how games have always solved this, and how the reference solves it.
     """
-    green = CANOPY_GREENS[index % len(CANOPY_GREENS)]
-    clear_trunk = 3.0 + index * 0.45
-    spread = 1.95 + index * 0.4
-    crown = clear_trunk + spread * 0.95
+    clear_trunk = 3.0 + index * 0.5
+    spread = 2.3 + index * 0.55
+    crown = clear_trunk + spread * 0.75
 
     parts = [
-        cylinder("tree_trunk", 0.13 + index * 0.02, clear_trunk + 0.6,
-                 (0, 0, (clear_trunk + 0.6) / 2), TRUNK, vertices=7),
-        # Three overlapping masses rather than one ball, so the silhouette has
-        # some structure against the sky.
-        sphere("tree_canopy_a", spread, (0, 0, crown), green, 2, (1.0, 1.0, 0.66)),
-        sphere("tree_canopy_b", spread * 0.68, (spread * 0.42, spread * 0.1, crown + spread * 0.34),
-               green, 2, (1.0, 1.0, 0.72)),
-        sphere("tree_canopy_c", spread * 0.58, (-spread * 0.44, spread * 0.26, crown + spread * 0.16),
-               green, 2, (1.0, 1.0, 0.78)),
-        sphere("tree_canopy_d", spread * 0.5, (spread * 0.05, -spread * 0.42, crown - spread * 0.22),
-               green, 2, (1.0, 1.0, 0.8)),
+        cylinder("tree_trunk", 0.15 + index * 0.02, clear_trunk + 0.8,
+                 (0, 0, (clear_trunk + 0.8) / 2), TRUNK, vertices=7),
     ]
+    for part in parts:
+        set_uvs(part, BARK_CELL, inset=0.06)
+
+    rng = _tree_rng(index)
+
+    # A few boughs out of the top of the trunk, so the canopy has something
+    # to hang from where it meets the sky.
+    for bough in range(4):
+        angle = (bough / 4) * math.tau + rng() * 0.6
+        reach = spread * 0.5
+        limb = cylinder(
+            f"tree_bough_{bough}", 0.06, reach,
+            (math.cos(angle) * reach * 0.4, math.sin(angle) * reach * 0.4, clear_trunk + 0.5),
+            TRUNK,
+            (math.radians(52) * math.sin(angle), math.radians(-52) * math.cos(angle), 0),
+            vertices=5,
+        )
+        set_uvs(limb, BARK_CELL, inset=0.06)
+        parts.append(limb)
+
+    # Canopy cards over an ellipsoid shell, facing outwards.
+    for card in range(26):
+        theta = rng() * math.tau
+        height = rng()
+        radius = spread * (0.45 + 0.55 * math.sin(math.pi * (0.25 + height * 0.7)))
+
+        x = math.cos(theta) * radius
+        y = math.sin(theta) * radius
+        z = crown + (height - 0.45) * spread * 1.15
+
+        direction = (x + rng() - 0.5, y + rng() - 0.5, (z - crown) * 0.6 + 0.35)
+        parts.append(
+            leaf_card(
+                f"tree_card_{card}",
+                (x * 0.72, y * 0.72, z),
+                direction,
+                spread * (1.0 + rng() * 0.55),
+                SPRAY_CELLS[card % len(SPRAY_CELLS)],
+            )
+        )
+
     return join(f"tree_{index}", parts)
+
+
+def _tree_rng(index: int):
+    """Deterministic noise, so a rebuild does not reshuffle the canopy."""
+    state = (index + 1) * 7919
+
+    def next_float() -> float:
+        nonlocal state
+        state = (1664525 * state + 1013904223) & 0xFFFFFFFF
+        return state / 0x100000000
+
+    return next_float
 
 
 def main() -> None:
@@ -217,7 +332,13 @@ def main() -> None:
     for index in range(2):
         build_tree(index)
 
-    # One shared material; all colour rides on the vertex attribute.
+    leaves = foliage_material()
+    for obj in bpy.data.objects:
+        if obj.name.startswith("tree_"):
+            obj.data.materials.clear()
+            obj.data.materials.append(leaves)
+
+    # One shared material for the rest; colour rides on the vertex attribute.
     #
     # The colour attribute has to be wired into the shader, not merely present:
     # the glTF exporter walks the node tree to decide what to emit, and drops
@@ -233,6 +354,8 @@ def main() -> None:
     principled.inputs["Metallic"].default_value = 0.0
 
     for obj in bpy.data.objects:
+        if obj.name.startswith("tree_"):
+            continue
         obj.data.materials.clear()
         obj.data.materials.append(material)
 
@@ -245,7 +368,10 @@ def main() -> None:
         export_apply=True,
         export_vertex_color="MATERIAL",
         export_normals=True,
-        export_texcoords=False,
+                # UVs are not optional any more: the canopy reads its leaves from an
+        # atlas, and without texture coordinates every card samples one texel
+        # and alpha-clip erases the whole tree.
+        export_texcoords=True,
         export_materials="EXPORT",
         export_yup=True,
     )

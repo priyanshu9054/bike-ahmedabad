@@ -20,6 +20,11 @@ third-party rights.
 | -------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------- |
 | `people/*.glb` | [kayquer/low-poly-characters-rigged-animated](https://github.com/kayquer/low-poly-characters-rigged-animated) | CC0 1.0 Universal (public domain) |
 
+The foliage atlas at `public/textures/foliage.png` is composited by
+`scripts/models/build-foliage.py` from [ambientCG LeafSet024](https://ambientcg.com/view?id=LeafSet024),
+also CC0: individual photographed leaves, arranged here into sprays. The
+arrangement and the bark panel beside it are ours.
+
 Eight of that collection's twenty-four crowd characters, unmodified. Each is
 rigged, textured, and carries ten animation clips; the game plays `andar`
 (walk). CC0 waives copyright entirely, so no attribution is required and none

@@ -18,7 +18,6 @@ import {
   MeshStandardMaterial,
   Quaternion,
   Vector3,
-  type BufferGeometry as Geometry,
   type Material,
   type Object3D,
 } from 'three';
@@ -28,6 +27,7 @@ import type { GroundPoint } from '@/world/geo';
 import type { GeometryBuffers } from '@/world/mesh';
 import { facadeTexture, groundTexture, roadTexture } from '@/world/textures';
 import { PLACEMENT_STRIDE, PROP_KIND_COUNT } from '@/world/features';
+import type { PropModel } from '@/world/props';
 import type { ActorPlacement } from '@/world/crowd';
 import {
   isInsideGrid,
@@ -119,14 +119,8 @@ export class CityStreamer {
     map: groundTexture(),
   });
 
-  private readonly propMaterial = new MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.85,
-    metalness: 0,
-  });
-
-  /** Model geometry by prop kind, once the glTF has arrived. */
-  private propGeometries: readonly (Geometry | undefined)[] = [];
+  /** Model geometry and material by prop kind, once the glTF has arrived. */
+  private propModels: readonly (PropModel | undefined)[] = [];
 
   /** Placements held back because the models had not loaded yet. */
   private readonly pendingProps = new Map<string, Float32Array>();
@@ -213,8 +207,8 @@ export class CityStreamer {
    * Tiles stream in before a 94 kB glTF can land, so any placements that
    * arrived in the meantime are instanced now rather than lost.
    */
-  setPropGeometries(geometries: readonly (Geometry | undefined)[]): void {
-    this.propGeometries = geometries;
+  setPropModels(models: readonly (PropModel | undefined)[]): void {
+    this.propModels = models;
     if (this.disposed) return;
 
     for (const [key, placements] of this.pendingProps) {
@@ -235,7 +229,7 @@ export class CityStreamer {
    * more than the handful of extra draw calls this spends.
    */
   private instanceProps(placements: Float32Array): InstancedMesh[] {
-    if (this.propGeometries.length === 0 || placements.length === 0) return [];
+    if (this.propModels.length === 0 || placements.length === 0) return [];
 
     const counts = new Array<number>(PROP_KIND_COUNT).fill(0);
     for (let at = 0; at + PLACEMENT_STRIDE - 1 < placements.length; at += PLACEMENT_STRIDE) {
@@ -248,10 +242,10 @@ export class CityStreamer {
 
     for (let kind = 0; kind < PROP_KIND_COUNT; kind++) {
       const count = counts[kind] ?? 0;
-      const geometry = this.propGeometries[kind];
-      if (count === 0 || geometry === undefined || this.authoredKinds.has(kind)) continue;
+      const model = this.propModels[kind];
+      if (count === 0 || model === undefined || this.authoredKinds.has(kind)) continue;
 
-      const mesh = new InstancedMesh(geometry, this.propMaterial, count);
+      const mesh = new InstancedMesh(model.geometry, model.material, count);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       meshes[kind] = mesh;
@@ -360,7 +354,6 @@ export class CityStreamer {
     this.buildingMaterial.dispose();
     this.roadMaterial.dispose();
     this.areaMaterial.dispose();
-    this.propMaterial.dispose();
   }
 
   private distanceToTile(id: TileId, centre: GroundPoint): number {
