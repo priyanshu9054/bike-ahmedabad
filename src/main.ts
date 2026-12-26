@@ -24,8 +24,9 @@ import { Environment } from '@/world/environment';
 import { buildWaterGeometry } from '@/world/mesh';
 import { CityStreamer } from '@/world/streamer';
 import { Crowd } from '@/world/crowd';
+import type { LoadedModel } from '@/world/models';
 import { PropKind } from '@/world/features';
-import { loadModel, ModelName } from '@/world/models';
+import { loadModel, loadModels, PEOPLE_MODELS, VehicleModel } from '@/world/models';
 import { loadPropGeometries } from '@/world/props';
 import { loadWater } from '@/world/water';
 import { Hud } from '@/ui/hud';
@@ -155,7 +156,7 @@ async function boot(): Promise<void> {
   const crowds: Crowd[] = [];
   const authored = new Set<number>();
 
-  const adopt = (model: Awaited<ReturnType<typeof loadModel>>, kinds: readonly number[]): void => {
+  const adopt = (model: LoadedModel | undefined, kinds: readonly number[]): void => {
     if (model === undefined) return;
     const crowd = new Crowd(model);
     crowd.kinds = new Set(kinds);
@@ -165,16 +166,17 @@ async function boot(): Promise<void> {
   };
 
   void Promise.all([
-    loadModel(ModelName.Pedestrian),
-    loadModel(ModelName.Rickshaw),
-    loadModel(ModelName.Car),
-    loadModel(ModelName.Rider),
-  ]).then(([pedestrian, rickshawModel, car, riderModel]) => {
-    adopt(pedestrian, [PropKind.PersonA, PropKind.PersonB, PropKind.PersonC, PropKind.PersonD]);
+    loadModels(PEOPLE_MODELS),
+    loadModel(VehicleModel.Rickshaw),
+    loadModel(VehicleModel.Rider),
+  ]).then(([people, rickshawModel, riderModel]) => {
+    // One crowd per character, each covering the single person kind whose
+    // index it occupies, so a placement always gets the same face.
+    people.forEach((person, index) => {
+      adopt(person, [index]);
+    });
     adopt(rickshawModel, [PropKind.Rickshaw]);
-    // Cars have no placement kind of their own yet; when they do, this is
-    // where they join.
-    void car;
+
     if (riderModel !== undefined) rider.useModel(riderModel);
     if (authored.size > 0) streamer.setAuthoredKinds(authored);
   });

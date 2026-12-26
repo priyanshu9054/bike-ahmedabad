@@ -131,7 +131,7 @@ export class Rider {
   useModel(model: LoadedModel): void {
     const root = model.scene;
     root.rotation.y = Math.PI;
-    root.traverse((node) => {
+    root.traverse((node: Object3D) => {
       node.castShadow = true;
     });
 

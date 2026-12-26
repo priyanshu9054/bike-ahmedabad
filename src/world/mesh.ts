@@ -11,6 +11,7 @@ import {
   AREA_COLOURS,
   AreaKind,
   BUILDING_COLOURS,
+  PERSON_KIND_COUNT,
   PropKind,
   ROAD_COLOURS,
   WATER_COLOURS,
@@ -666,7 +667,7 @@ function placeRoadPeople(out: PlacementList, road: Road): void {
 
         // Vary how far from the kerb they stand, so the row is not a queue.
         const sway = (hash(x, side, 10) - 0.5) * 1.3;
-        const who = Math.floor(hash(x, z, 11) * 4) % 4;
+        const who = Math.floor(hash(x, z, 11) * PERSON_KIND_COUNT) % PERSON_KIND_COUNT;
 
         out.add(
           who,

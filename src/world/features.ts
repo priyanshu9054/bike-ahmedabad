@@ -91,21 +91,44 @@ export const AREA_COLOURS: Readonly<Record<AreaKind, number>> = {
   [AreaKind.Parking]: 0x8d8a85,
 };
 
-/** Which street-prop model a placement refers to. Order is part of the tile protocol. */
+/**
+ * Which street-prop model a placement refers to. Order is part of the tile
+ * protocol, so append rather than renumber.
+ *
+ * Eight people rather than one: a pavement of identical figures reads worse
+ * than an empty one, and variety is the cheapest realism there is.
+ */
 export const PropKind = {
-  PersonA: 0,
-  PersonB: 1,
-  PersonC: 2,
-  PersonD: 3,
-  Rickshaw: 4,
-  TreeSmall: 5,
-  TreeLarge: 6,
+  Person0: 0,
+  Person1: 1,
+  Person2: 2,
+  Person3: 3,
+  Person4: 4,
+  Person5: 5,
+  Person6: 6,
+  Person7: 7,
+  Rickshaw: 8,
+  TreeSmall: 9,
+  TreeLarge: 10,
 } as const;
 
 export type PropKind = (typeof PropKind)[keyof typeof PropKind];
 
-/** Object names in `props.glb`, indexed by {@link PropKind}. */
+/** How many of the kinds above are people. */
+export const PERSON_KIND_COUNT = 8;
+
+/**
+ * Object names in `props.glb`, indexed by {@link PropKind}.
+ *
+ * The stand-ins only carry four figures; the eight person kinds map onto them
+ * in pairs. They are the fallback for when the authored characters are
+ * missing, where having four is already better than the alternative.
+ */
 export const PROP_MODEL_NAMES: readonly string[] = [
+  'person_0',
+  'person_1',
+  'person_2',
+  'person_3',
   'person_0',
   'person_1',
   'person_2',

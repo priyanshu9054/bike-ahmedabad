@@ -26,7 +26,20 @@ import type { LoadedModel } from '@/world/models';
 const ANIMATE_RADIUS_M = 55;
 
 /** Hard ceiling on animated actors, whatever the density. */
-const MAX_ACTORS = 48;
+const MAX_ACTORS = 14;
+
+/** Pavement pace, in metres per second. */
+const WALK_SPEED = 1.15;
+
+/**
+ * How far an actor walks before it is returned to where it started.
+ *
+ * People are placed at fixed points, but a figure treading a walk cycle on
+ * the spot is worse than one standing still — the feet slide. Letting each
+ * one cover a short stretch of its own pavement and then loop costs nothing
+ * and is invisible at bike speed. Kept short so nobody walks into a wall.
+ */
+const WALK_SPAN_M = 9;
 
 /** Placement as the tiles record it: where something stands and how it faces. */
 export interface ActorPlacement {
@@ -41,6 +54,9 @@ interface Actor {
   readonly mixer: AnimationMixer;
   /** Identifies the placement this actor is currently standing in for. */
   key: string;
+  /** Where it was placed, and how far along its stretch it has walked. */
+  base: ActorPlacement;
+  travelled: number;
 }
 
 /** Key a placement by where it stands, to a decimetre. */
@@ -60,8 +76,13 @@ export class Crowd {
   /** Keys currently covered by an actor, for the streamer to hide. */
   private readonly covered = new Set<string>();
 
+  /** True when the clip is a walk, so the actors should cover ground. */
+  private readonly walks: boolean;
+
   constructor(private readonly model: LoadedModel) {
     this.object.name = 'crowd';
+    const name = model.clip?.name.toLowerCase() ?? '';
+    this.walks = name === 'andar' || name === 'walk';
   }
 
   /**
@@ -108,7 +129,11 @@ export class Crowd {
       const actor = this.take(key);
       if (actor === undefined) break;
 
-      place(actor.root, entry.placement);
+      actor.base = entry.placement;
+      // Start each one somewhere different along its stretch, so a row of
+      // them is not a marching column.
+      actor.travelled = (hashUnit(entry.placement.x, entry.placement.z) - 0.5) * WALK_SPAN_M;
+      place(actor.root, entry.placement, actor.travelled);
       actor.root.visible = true;
       this.inUse.set(key, actor);
     }
@@ -117,7 +142,15 @@ export class Crowd {
     for (const key of this.inUse.keys()) this.covered.add(key);
 
     for (const actor of this.actors) {
-      if (actor.root.visible) actor.mixer.update(dt);
+      if (!actor.root.visible) continue;
+
+      actor.mixer.update(dt);
+
+      if (this.walks) {
+        actor.travelled += WALK_SPEED * dt;
+        if (actor.travelled > WALK_SPAN_M / 2) actor.travelled -= WALK_SPAN_M;
+        place(actor.root, actor.base, actor.travelled);
+      }
     }
   }
 
@@ -152,7 +185,7 @@ export class Crowd {
     this.object.add(root);
 
     const mixer = new AnimationMixer(root);
-    const clip = this.model.animations[0];
+    const clip = this.model.clip;
     if (clip !== undefined) {
       const action = mixer.clipAction(clip);
       // Offset each actor into the cycle, or the whole street steps together.
@@ -160,7 +193,13 @@ export class Crowd {
       action.play();
     }
 
-    const actor: Actor = { root, mixer, key };
+    const actor: Actor = {
+      root,
+      mixer,
+      key,
+      base: { x: 0, z: 0, rotation: 0, scale: 1 },
+      travelled: 0,
+    };
     this.actors.push(actor);
     return actor;
   }
@@ -172,8 +211,21 @@ const scale = new Vector3();
 const matrix = new Matrix4();
 const up = new Vector3(0, 1, 0);
 
-function place(root: Object3D, placement: ActorPlacement): void {
-  position.set(placement.x, 0, placement.z);
+/** Deterministic 0..1 from a position, for per-actor phase offsets. */
+function hashUnit(x: number, z: number): number {
+  let h =
+    Math.imul(Math.round(x * 8) | 0, 0x27d4eb2d) ^ Math.imul(Math.round(z * 8) | 0, 0x165667b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  return ((h ^ (h >>> 16)) >>> 0) / 0x100000000;
+}
+
+function place(root: Object3D, placement: ActorPlacement, travelled = 0): void {
+  // Walk along the way the actor faces, which is down the pavement.
+  position.set(
+    placement.x + Math.sin(placement.rotation) * travelled,
+    0,
+    placement.z + Math.cos(placement.rotation) * travelled,
+  );
   rotation.setFromAxisAngle(up, placement.rotation);
   scale.setScalar(placement.scale);
   matrix.compose(position, rotation, scale);

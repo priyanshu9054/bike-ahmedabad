@@ -26,23 +26,46 @@
 import type { AnimationClip, Group } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-/** The authored models the game will use if they are present. */
-export const ModelName = {
-  /** A walking person. Clip zero should be the walk cycle. */
-  Pedestrian: 'pedestrian',
-  /** An auto-rickshaw. */
+/**
+ * The authored models the game uses when they are present.
+ *
+ * The eight people are CC0 characters from
+ * github.com/kayquer/low-poly-characters-rigged-animated — rigged, textured
+ * and carrying ten clips apiece. Eight rather than one because a pavement of
+ * identical figures reads worse than an empty one.
+ */
+export const PEOPLE_MODELS: readonly string[] = [
+  'people/crowd_spectator_man_blue_tshirt',
+  'people/crowd_spectator_man_white_polo',
+  'people/crowd_spectator_woman_pink_tshirt',
+  'people/crowd_spectator_woman_green_polo',
+  'people/crowd_spectator_old_man_straw_hat',
+  'people/crowd_spectator_old_woman_headscarf',
+  'people/crowd_spectator_man_white_tshirt_beard',
+  'people/crowd_worker_man_light_blue_shirt',
+];
+
+/** Vehicles and the player, built by `scripts/models/build-actors.py`. */
+export const VehicleModel = {
   Rickshaw: 'rickshaw',
-  /** A car. */
   Car: 'car',
-  /** The rider and their bike, seen from behind. */
   Rider: 'rider',
 } as const;
 
-export type ModelName = (typeof ModelName)[keyof typeof ModelName];
+/**
+ * Clip to play, in order of preference.
+ *
+ * These characters name their clips in Portuguese: `andar` walks, `parado`
+ * stands. Clip zero happens to be `acenar` — waving — which is not what a
+ * street full of people should be doing, so the choice is by name.
+ */
+const PREFERRED_CLIPS = ['andar', 'walk', 'parado', 'idle'];
 
 export interface LoadedModel {
   readonly scene: Group;
   readonly animations: readonly AnimationClip[];
+  /** The clip to play, chosen by name rather than by index. */
+  readonly clip: AnimationClip | undefined;
 }
 
 const BASE_PATH = 'models/';
@@ -57,7 +80,7 @@ let loader: GLTFLoader | undefined;
  * Resolves rather than rejects on a miss, because every caller's answer to a
  * missing file is the same: keep the stand-in and carry on.
  */
-export function loadModel(name: ModelName): Promise<LoadedModel | undefined> {
+export function loadModel(name: string): Promise<LoadedModel | undefined> {
   const existing = cache.get(name);
   if (existing !== undefined) return existing;
 
@@ -65,7 +88,11 @@ export function loadModel(name: ModelName): Promise<LoadedModel | undefined> {
 
   const pending = loader
     .loadAsync(`${BASE_PATH}${name}.glb`)
-    .then((gltf) => ({ scene: gltf.scene, animations: gltf.animations }))
+    .then((gltf) => ({
+      scene: gltf.scene,
+      animations: gltf.animations,
+      clip: pickClip(gltf.animations),
+    }))
     .catch((error: unknown) => {
       console.warn(
         `models/${name}.glb not found, keeping the built-in stand-in:`,
@@ -80,7 +107,16 @@ export function loadModel(name: ModelName): Promise<LoadedModel | undefined> {
 
 /** Load several models at once, in the order asked for. */
 export function loadModels(
-  names: readonly ModelName[],
+  names: readonly string[],
 ): Promise<readonly (LoadedModel | undefined)[]> {
   return Promise.all(names.map((name) => loadModel(name)));
+}
+
+/** The first clip whose name matches a preference, else whatever is first. */
+function pickClip(clips: readonly AnimationClip[]): AnimationClip | undefined {
+  for (const wanted of PREFERRED_CLIPS) {
+    const found = clips.find((clip) => clip.name.toLowerCase() === wanted);
+    if (found !== undefined) return found;
+  }
+  return clips[0];
 }

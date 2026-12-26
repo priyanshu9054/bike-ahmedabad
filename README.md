@@ -76,7 +76,25 @@ src/core/                    renderer, input, game loop
 src/ui/                      intro card and HUD
 ```
 
+## Models
+
+Street actors live in `public/models`. The vehicles and the rider are
+generated headlessly by Blender from `scripts/models/`:
+
+```bash
+blender --background --python scripts/models/build-actors.py
+blender --background --python scripts/models/build-props.py
+```
+
+The pedestrians are CC0 characters from
+[kayquer/low-poly-characters-rigged-animated](https://github.com/kayquer/low-poly-characters-rigged-animated),
+rigged and animated. `public/models/CREDITS.md` records what came from where.
+
+Any model is optional. A missing file logs a warning and the game falls back
+to the low-poly stand-in in `props.glb`, so the city is always ridable.
+
 ## Licence
 
 MIT. Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright)
-contributors, available under the Open Database License.
+contributors, available under the Open Database License. Bundled models are
+covered by `public/models/CREDITS.md`.
