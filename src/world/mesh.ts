@@ -14,9 +14,9 @@ import {
   PERSON_KIND_COUNT,
   PropKind,
   ROAD_COLOURS,
+  RoadKind,
   WATER_COLOURS,
   type BuildingKind,
-  type RoadKind,
 } from '@/world/features';
 import type { WaterBody } from '@/world/water';
 import type { GroundPoint } from '@/world/geo';
@@ -54,6 +54,31 @@ const AREA_HEIGHT_M = -0.2;
 const WATER_HEIGHT_M = -0.1;
 const ROAD_HEIGHT_M = 0.03;
 const BUILDING_BASE_M = -0.35;
+
+/**
+ * Kerb height. A street is not a painted stripe on the ground: the step up to
+ * the pavement is the single strongest cue that you are riding in a road
+ * rather than across a car park, and it is what every frame of the reference
+ * has that ours did not.
+ */
+const KERB_HEIGHT_M = 0.14;
+
+/** Pavement width either side, in metres. */
+const PAVEMENT_M = 2.2;
+
+/** Lane markings sit a hair above the tarmac. */
+const MARKING_HEIGHT_M = ROAD_HEIGHT_M + 0.012;
+
+/** Narrower than this and the street is a lane: no pavement, no markings. */
+const MIN_PAVED_WIDTH_M = 6;
+
+/** Centre line: metres of paint, then metres of gap. */
+const DASH_M = 3;
+const DASH_GAP_M = 4.5;
+
+const PAVEMENT_COLOUR = 0x9d9a94;
+const KERB_COLOUR = 0xb3afa8;
+const MARKING_COLOUR = 0xd8d4c8;
 
 /** Signed area doubled. Positive means counter-clockwise in our x/z plane. */
 function signedArea2(ring: readonly GroundPoint[]): number {
@@ -389,6 +414,174 @@ function addBuilding(soup: SoupBuilder, building: Building): void {
   }
 }
 
+/** Offsets either side of a centreline, mitred at the corners. */
+function offsets(
+  line: readonly GroundPoint[],
+  distance: number,
+): { left: GroundPoint[]; right: GroundPoint[] } {
+  const left: GroundPoint[] = [];
+  const right: GroundPoint[] = [];
+
+  for (let i = 0; i < line.length; i++) {
+    const point = line[i];
+    if (point === undefined) continue;
+
+    const before = line[i - 1] ?? point;
+    const after = line[i + 1] ?? point;
+
+    const dx = after.x - before.x;
+    const dz = after.z - before.z;
+    const length = Math.hypot(dx, dz);
+    if (length < 1e-4) continue;
+
+    const nx = dz / length;
+    const nz = -dx / length;
+    left.push({ x: point.x + nx * distance, z: point.z + nz * distance });
+    right.push({ x: point.x - nx * distance, z: point.z - nz * distance });
+  }
+
+  return { left, right };
+}
+
+/** A flat ribbon between two rails, at a fixed height. */
+function addRibbon(
+  soup: SoupBuilder,
+  near: readonly GroundPoint[],
+  far: readonly GroundPoint[],
+  height: number,
+  colour: number,
+): void {
+  const [r, g, b] = unpackColour(colour);
+
+  for (let i = 0; i + 1 < near.length && i + 1 < far.length; i++) {
+    const a0 = near[i];
+    const a1 = near[i + 1];
+    const b0 = far[i];
+    const b1 = far[i + 1];
+    if (a0 === undefined || a1 === undefined || b0 === undefined || b1 === undefined) continue;
+
+    // prettier-ignore
+    soup.addTriangle(a0.x, height, a0.z, b0.x, height, b0.z, b1.x, height, b1.z, 0, 1, 0, r, g, b);
+    // prettier-ignore
+    soup.addTriangle(a0.x, height, a0.z, b1.x, height, b1.z, a1.x, height, a1.z, 0, 1, 0, r, g, b);
+  }
+}
+
+/** The vertical face of a kerb, standing along a rail. */
+function addKerbFace(
+  soup: SoupBuilder,
+  rail: readonly GroundPoint[],
+  outward: number,
+  colour: number,
+): void {
+  const [r, g, b] = unpackColour(colour);
+
+  for (let i = 0; i + 1 < rail.length; i++) {
+    const a = rail[i];
+    const c = rail[i + 1];
+    if (a === undefined || c === undefined) continue;
+
+    const dx = c.x - a.x;
+    const dz = c.z - a.z;
+    const length = Math.hypot(dx, dz);
+    if (length < 1e-4) continue;
+
+    const nx = (dz / length) * outward;
+    const nz = (-dx / length) * outward;
+
+    // prettier-ignore
+    soup.addTriangle(
+      a.x, ROAD_HEIGHT_M, a.z, c.x, KERB_HEIGHT_M, c.z, c.x, ROAD_HEIGHT_M, c.z,
+      nx, 0, nz, r, g, b,
+    );
+    // prettier-ignore
+    soup.addTriangle(
+      a.x, ROAD_HEIGHT_M, a.z, a.x, KERB_HEIGHT_M, a.z, c.x, KERB_HEIGHT_M, c.z,
+      nx, 0, nz, r, g, b,
+    );
+  }
+}
+
+/** A dashed centre line down the middle of the carriageway. */
+function addCentreLine(soup: SoupBuilder, line: readonly GroundPoint[]): void {
+  const [r, g, b] = unpackColour(MARKING_COLOUR);
+  const halfPaint = 0.075;
+
+  let travelled = 0;
+  for (let i = 0; i + 1 < line.length; i++) {
+    const a = line[i];
+    const c = line[i + 1];
+    if (a === undefined || c === undefined) continue;
+
+    const length = Math.hypot(c.x - a.x, c.z - a.z);
+    if (length < 1e-4) continue;
+
+    const dirX = (c.x - a.x) / length;
+    const dirZ = (c.z - a.z) / length;
+    const nx = dirZ * halfPaint;
+    const nz = -dirX * halfPaint;
+
+    let at = 0;
+    while (at < length) {
+      // Keep the dash pattern continuous across segment joins.
+      const phase = (travelled + at) % (DASH_M + DASH_GAP_M);
+      if (phase < DASH_M) {
+        const run = Math.min(DASH_M - phase, length - at);
+        const sx = a.x + dirX * at;
+        const sz = a.z + dirZ * at;
+        const ex = a.x + dirX * (at + run);
+        const ez = a.z + dirZ * (at + run);
+
+        // prettier-ignore
+        soup.addTriangle(
+          sx + nx, MARKING_HEIGHT_M, sz + nz, sx - nx, MARKING_HEIGHT_M, sz - nz,
+          ex - nx, MARKING_HEIGHT_M, ez - nz, 0, 1, 0, r, g, b,
+        );
+        // prettier-ignore
+        soup.addTriangle(
+          sx + nx, MARKING_HEIGHT_M, sz + nz, ex - nx, MARKING_HEIGHT_M, ez - nz,
+          ex + nx, MARKING_HEIGHT_M, ez + nz, 0, 1, 0, r, g, b,
+        );
+        at += run;
+      } else {
+        at += DASH_M + DASH_GAP_M - phase;
+      }
+    }
+
+    travelled += length;
+  }
+}
+
+/**
+ * Pavements, kerbs and a centre line, for anything wide enough to have them.
+ *
+ * Lanes in the old city have none of this — they are a surface between two
+ * walls, which is exactly right — so the threshold keeps them clear.
+ */
+function addStreetFurniture(soup: SoupBuilder, road: Road): void {
+  if (road.width < MIN_PAVED_WIDTH_M) return;
+  if (road.kind === RoadKind.Footway || road.kind === RoadKind.Cycleway) return;
+
+  const line = road.centreline;
+  if (line.length < 2) return;
+
+  const half = Math.max(1, road.width) / 2;
+  const kerb = offsets(line, half);
+  const back = offsets(line, half + PAVEMENT_M);
+
+  // Pavement decks, raised a kerb's height above the carriageway.
+  addRibbon(soup, kerb.left, back.left, KERB_HEIGHT_M, PAVEMENT_COLOUR);
+  addRibbon(soup, kerb.right, back.right, KERB_HEIGHT_M, PAVEMENT_COLOUR);
+
+  // The step itself, facing back towards the road on each side.
+  addKerbFace(soup, kerb.left, 1, KERB_COLOUR);
+  addKerbFace(soup, kerb.right, -1, KERB_COLOUR);
+
+  if (road.kind === RoadKind.Secondary || road.kind === RoadKind.Primary) {
+    addCentreLine(soup, line);
+  }
+}
+
 /**
  * Lay a flat ribbon along a centreline. Offsets use the averaged normal of the
  * two adjoining segments, so corners join without a visible notch.
@@ -555,6 +748,9 @@ const PEOPLE_CHANCE = 0.5;
 /** Nobody is placed on a road wider than this; those are not for walking. */
 const MAX_PEOPLE_ROAD_WIDTH_M = 18;
 
+/** Metres of pavement between street trees. */
+const STREET_TREE_SPACING_M = 17;
+
 /** Metres of road between parked rickshaws, before the dice. */
 const RICKSHAW_SPACING_M = 47;
 
@@ -685,6 +881,62 @@ function placeRoadPeople(out: PlacementList, road: Road): void {
   }
 }
 
+/**
+ * Plant trees along the back of a street's pavements.
+ *
+ * Trees were only ever scattered inside parks, which left every street bare —
+ * and a canopy over the road is most of what makes the reference's streets
+ * read as streets. They stand behind the kerb, clear of the carriageway.
+ */
+function placeStreetTrees(out: PlacementList, road: Road): void {
+  if (road.width < MIN_PAVED_WIDTH_M) return;
+  if (road.kind === RoadKind.Footway) return;
+
+  const line = road.centreline;
+  if (line.length < 2) return;
+
+  const offset = road.width / 2 + PAVEMENT_M * 0.7;
+
+  let travelled = 0;
+  let nextAt = STREET_TREE_SPACING_M * hash(line[0]?.x ?? 0, line[0]?.z ?? 0, 21);
+
+  for (let i = 0; i + 1 < line.length; i++) {
+    const a = line[i];
+    const b = line[i + 1];
+    if (a === undefined || b === undefined) continue;
+
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    if (length < 1e-3) continue;
+
+    const dirX = (b.x - a.x) / length;
+    const dirZ = (b.z - a.z) / length;
+
+    while (nextAt < travelled + length) {
+      const at = nextAt - travelled;
+      const x = a.x + dirX * at;
+      const z = a.z + dirZ * at;
+
+      for (const side of [1, -1]) {
+        // Gaps in the row: a perfectly regular avenue looks planted by a
+        // machine, and real streets lose trees to driveways and junctions.
+        if (hash(x, z, side === 1 ? 22 : 23) > 0.62) continue;
+
+        out.add(
+          hash(x, z, 24) > 0.6 ? PropKind.TreeLarge : PropKind.TreeSmall,
+          x + dirZ * offset * side,
+          z - dirX * offset * side,
+          hash(x, side, 25) * Math.PI * 2,
+          0.85 + hash(x, side, 26) * 0.25,
+        );
+      }
+
+      nextAt += STREET_TREE_SPACING_M;
+    }
+
+    travelled += length;
+  }
+}
+
 /** Park auto-rickshaws along the kerbs of the wider streets. */
 function placeRoadRickshaws(out: PlacementList, road: Road): void {
   if (road.width < MIN_RICKSHAW_ROAD_WIDTH_M || road.width > MAX_PEOPLE_ROAD_WIDTH_M) return;
@@ -740,6 +992,7 @@ export function buildTileProps(tile: TileData): Float32Array {
   for (const road of tile.roads) {
     placeRoadPeople(out, road);
     placeRoadRickshaws(out, road);
+    placeStreetTrees(out, road);
   }
   return out.build();
 }
@@ -757,7 +1010,10 @@ export function buildTileGeometry(tile: TileData): TileGeometry {
   for (const building of tile.buildings) addBuilding(buildings, building);
 
   const roads = new SoupBuilder();
-  for (const road of tile.roads) addRoad(roads, road);
+  for (const road of tile.roads) {
+    addRoad(roads, road);
+    addStreetFurniture(roads, road);
+  }
 
   const areas = new SoupBuilder();
   for (const area of tile.areas) addArea(areas, area);

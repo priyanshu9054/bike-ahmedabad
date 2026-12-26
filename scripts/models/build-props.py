@@ -180,16 +180,30 @@ def build_rickshaw():
 
 
 def build_tree(index: int):
-    """Trunk with a layered canopy. Broad and low, as neem and peepal are."""
+    """Trunk with a layered canopy.
+
+    The clear trunk matters more than the canopy does. A street tree whose
+    foliage starts at head height reads as a bush dropped on the pavement and
+    fills the rider's view; a real one is pruned clear of the footway, so the
+    canopy sits above everything and the street stays open underneath.
+    """
     green = CANOPY_GREENS[index % len(CANOPY_GREENS)]
-    height = 5.4 + index * 1.3
-    spread = 2.4 + index * 0.5
+    clear_trunk = 3.0 + index * 0.45
+    spread = 1.95 + index * 0.4
+    crown = clear_trunk + spread * 0.95
 
     parts = [
-        cylinder("tree_trunk", 0.17, height * 0.52, (0, 0, height * 0.26), TRUNK, vertices=6),
-        sphere("tree_canopy_a", spread, (0, 0, height * 0.66), green, 2, (1.0, 1.0, 0.68)),
-        sphere("tree_canopy_b", spread * 0.72, (spread * 0.3, 0, height * 0.84), green, 1, (1.0, 1.0, 0.75)),
-        sphere("tree_canopy_c", spread * 0.6, (-spread * 0.33, spread * 0.18, height * 0.78), green, 1, (1.0, 1.0, 0.8)),
+        cylinder("tree_trunk", 0.13 + index * 0.02, clear_trunk + 0.6,
+                 (0, 0, (clear_trunk + 0.6) / 2), TRUNK, vertices=7),
+        # Three overlapping masses rather than one ball, so the silhouette has
+        # some structure against the sky.
+        sphere("tree_canopy_a", spread, (0, 0, crown), green, 2, (1.0, 1.0, 0.66)),
+        sphere("tree_canopy_b", spread * 0.68, (spread * 0.42, spread * 0.1, crown + spread * 0.34),
+               green, 2, (1.0, 1.0, 0.72)),
+        sphere("tree_canopy_c", spread * 0.58, (-spread * 0.44, spread * 0.26, crown + spread * 0.16),
+               green, 2, (1.0, 1.0, 0.78)),
+        sphere("tree_canopy_d", spread * 0.5, (spread * 0.05, -spread * 0.42, crown - spread * 0.22),
+               green, 2, (1.0, 1.0, 0.8)),
     ]
     return join(f"tree_{index}", parts)
 
