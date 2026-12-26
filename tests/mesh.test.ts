@@ -205,12 +205,61 @@ describe('buildTileGeometry', () => {
     }
   });
 
-  it('keeps roads flat and just above the ground', () => {
-    const { roads } = buildTileGeometry(tile);
+  it('keeps a narrow lane flat, with no kerb or pavement', () => {
+    // Below the paved threshold a street is just a surface between two
+    // walls, which is what the lanes of the old city actually are.
+    const { roads } = buildTileGeometry({
+      ...tile,
+      roads: [
+        {
+          width: 4,
+          kind: RoadKind.Lane,
+          centreline: [
+            { x: 0, z: 40 },
+            { x: 60, z: 40 },
+          ],
+        },
+      ],
+    });
 
+    expect(roads.positions.length).toBeGreaterThan(0);
     for (let i = 1; i < roads.positions.length; i += 3) {
       expect(roads.positions[i]).toBeCloseTo(0.03, 6);
     }
+  });
+
+  it('raises a pavement behind a kerb on a wide street', () => {
+    const { roads } = buildTileGeometry({
+      ...tile,
+      roads: [
+        {
+          width: 11,
+          kind: RoadKind.Secondary,
+          centreline: [
+            { x: 0, z: 40 },
+            { x: 60, z: 40 },
+          ],
+        },
+      ],
+    });
+
+    let carriageway = 0;
+    let pavement = 0;
+    let highest = -Infinity;
+
+    for (let i = 1; i < roads.positions.length; i += 3) {
+      const y = roads.positions[i] ?? 0;
+      highest = Math.max(highest, y);
+      if (Math.abs(y - 0.03) < 1e-6) carriageway++;
+      if (Math.abs(y - 0.14) < 1e-6) pavement++;
+      // Nothing may sit below the tarmac or above the kerb.
+      expect(y).toBeGreaterThanOrEqual(0.03 - 1e-6);
+      expect(y).toBeLessThanOrEqual(0.14 + 1e-6);
+    }
+
+    expect(carriageway).toBeGreaterThan(0);
+    expect(pavement).toBeGreaterThan(0);
+    expect(highest).toBeCloseTo(0.14, 6);
   });
 
   it('produces normalised normals', () => {
