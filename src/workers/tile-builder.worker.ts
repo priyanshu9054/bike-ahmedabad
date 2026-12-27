@@ -66,6 +66,7 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
       type: 'built',
       id: request.id,
       buildings: geometry.buildings,
+      roofs: geometry.roofs,
       roads: geometry.roads,
       areas: geometry.areas,
       props: buildTileProps(tile),

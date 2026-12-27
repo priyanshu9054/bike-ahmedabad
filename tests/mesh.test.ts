@@ -135,12 +135,24 @@ describe('buildTileGeometry', () => {
     }
   });
 
-  it('builds a wall quad per storey per edge, plus a roof', () => {
+  it('builds a wall quad per storey per edge', () => {
     const { buildings } = buildTileGeometry(tile);
     // The fixture is 12 m tall, so four storeys at 3.2 m apiece: 4 edges x
-    // 4 storeys x 2 triangles, plus 2 roof triangles, at 9 floats each.
+    // 4 storeys x 2 triangles, at 9 floats each. The roof is not in here.
     const storeys = Math.round(12 / 3.2);
-    expect(buildings.positions.length).toBe((4 * storeys * 2 + 2) * 9);
+    expect(buildings.positions.length).toBe(4 * storeys * 2 * 9);
+  });
+
+  it('caps the roof in its own buffer, flat at the building height', () => {
+    // Roofs carry the same world-space UVs as the walls, so sharing a mesh
+    // would land the facade sheet on them and turn every roof into a window
+    // lying on its back.
+    const { roofs } = buildTileGeometry(tile);
+
+    expect(roofs.positions.length).toBe(2 * 9);
+    for (let i = 1; i < roofs.positions.length; i += 3) {
+      expect(roofs.positions[i]).toBeCloseTo(12, 6);
+    }
   });
 
   it('tints buildings apart from one another', () => {

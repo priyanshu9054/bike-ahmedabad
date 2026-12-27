@@ -40,6 +40,14 @@ export interface GeometryBuffers {
 
 export interface TileGeometry {
   readonly buildings: GeometryBuffers;
+  /**
+   * Rooftops, split from the walls.
+   *
+   * They share the walls' world-space UVs, so the facade sheet lands on them
+   * too and a roof comes out as a window lying on its back. Their own mesh
+   * means their own material.
+   */
+  readonly roofs: GeometryBuffers;
   readonly roads: GeometryBuffers;
   readonly areas: GeometryBuffers;
 }
@@ -294,7 +302,7 @@ const STOREY_M = 3.2;
 const STOREY_BAND = 0.1;
 
 /** Spread of the per-building tint, either side of the kind's base colour. */
-const TINT_SPREAD = 0.16;
+const TINT_SPREAD = 0.07;
 
 /**
  * Deterministic 0..1 hash of a position. Two buildings on the same street get
@@ -324,7 +332,7 @@ function contactShade(height: number): number {
   return AO_GROUND_SHADE + (1 - AO_GROUND_SHADE) * t;
 }
 
-function addBuilding(soup: SoupBuilder, building: Building): void {
+function addBuilding(soup: SoupBuilder, roofSoup: SoupBuilder, building: Building): void {
   const ring = building.footprint;
   if (ring.length < 3) return;
 
@@ -381,7 +389,7 @@ function addBuilding(soup: SoupBuilder, building: Building): void {
     }
   }
 
-  // Roof: flat cap at the building height.
+  // Roof: flat cap at the building height, into its own soup.
   const roof = triangulate(ring);
   for (let i = 0; i + 2 < roof.length; i += 3) {
     const ia = roof[i];
@@ -394,7 +402,7 @@ function addBuilding(soup: SoupBuilder, building: Building): void {
     const c = ring[ic];
     if (a === undefined || bPoint === undefined || c === undefined) continue;
 
-    soup.addTriangle(
+    roofSoup.addTriangle(
       a.x,
       height,
       a.z,
@@ -1007,7 +1015,8 @@ export function buildWaterGeometry(bodies: readonly WaterBody[]): GeometryBuffer
 /** Build both meshes for one tile. */
 export function buildTileGeometry(tile: TileData): TileGeometry {
   const buildings = new SoupBuilder();
-  for (const building of tile.buildings) addBuilding(buildings, building);
+  const roofs = new SoupBuilder();
+  for (const building of tile.buildings) addBuilding(buildings, roofs, building);
 
   const roads = new SoupBuilder();
   for (const road of tile.roads) {
@@ -1018,5 +1027,10 @@ export function buildTileGeometry(tile: TileData): TileGeometry {
   const areas = new SoupBuilder();
   for (const area of tile.areas) addArea(areas, area);
 
-  return { buildings: buildings.build(), roads: roads.build(), areas: areas.build() };
+  return {
+    buildings: buildings.build(),
+    roofs: roofs.build(),
+    roads: roads.build(),
+    areas: areas.build(),
+  };
 }

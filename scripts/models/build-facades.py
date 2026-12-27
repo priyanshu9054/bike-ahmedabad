@@ -1,0 +1,172 @@
+"""
+Compose a facade atlas from photographed wall materials.
+
+Run with:
+
+    python3 scripts/models/build-facades.py <wall colour jpgs...>
+
+Buildings were flat colour with a drawn window grid, which reads as a
+spreadsheet pinned to a box. Real walls are photographs: brick with mortar,
+plaster with stains, concrete with pour lines. This takes CC0 wall scans and
+builds window bays on top of them — frame, reveal, sill, glass, and the
+occasional balcony or air-conditioner, because the clutter is what stops a
+street looking like an architect's render.
+
+## Why the atlas is four bays by four storeys
+
+Geometry UVs are world-space metres (see `mesh.ts`), so a material decides
+its own scale through `repeat` and nothing has to be unwrapped. One bay would
+tile perfectly and every building in the city would be identical. At four by
+four, the tile is 9.6 m by 12.8 m, and because the projection is absolute,
+two buildings in different places land on different parts of the sheet and
+come out looking different for free.
+
+Output: public/textures/facade.png
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUTPUT = os.path.join(HERE, "..", "..", "public", "textures", "facade.png")
+
+#: One window bay, in metres. The runtime repeat must match.
+BAY_W_M = 2.4
+STOREY_M = 3.2
+
+#: Bays across and storeys up in the sheet.
+COLUMNS = 4
+ROWS = 4
+
+#: Pixels per bay. 512 keeps a window crisp at the distance you pass it.
+CELL_W = 512
+CELL_H = 512
+
+ATLAS_W = CELL_W * COLUMNS
+ATLAS_H = CELL_H * ROWS
+
+
+def deterministic(seed: int):
+    state = seed & 0xFFFFFFFF
+
+    def next_float() -> float:
+        nonlocal state
+        state = (1664525 * state + 1013904223) & 0xFFFFFFFF
+        return state / 0x100000000
+
+    return next_float
+
+
+def load_walls(paths: list[str]) -> list[Image.Image]:
+    walls = []
+    for path in paths:
+        wall = Image.open(path).convert("RGB").resize((CELL_W, CELL_H), Image.LANCZOS)
+        walls.append(wall)
+    if not walls:
+        raise SystemExit("no wall textures given")
+    return walls
+
+
+def draw_window(cell: Image.Image, rng) -> None:
+    """A window with a reveal, a frame, glass and a sill."""
+    draw = ImageDraw.Draw(cell, "RGBA")
+
+    width = int(CELL_W * (0.34 + rng() * 0.16))
+    height = int(CELL_H * (0.38 + rng() * 0.16))
+    left = (CELL_W - width) // 2 + int((rng() - 0.5) * CELL_W * 0.05)
+    top = int(CELL_H * (0.18 + rng() * 0.1))
+
+    # Reveal: the opening is set back, so its top and one side fall in shadow
+    # and the opposite side catches the light.
+    draw.rectangle([left - 6, top - 6, left + width + 6, top + height + 6], fill=(0, 0, 0, 90))
+    draw.rectangle([left - 6, top - 6, left + width + 6, top], fill=(0, 0, 0, 140))
+    draw.rectangle([left + width, top, left + width + 6, top + height], fill=(255, 255, 255, 60))
+
+    # Glass, darker at the top where it reflects the sky less.
+    for band in range(height):
+        shade = 28 + int(42 * (band / max(1, height)))
+        draw.line([(left, top + band), (left + width, top + band)], fill=(shade, shade + 6, shade + 12, 255))
+
+    # Frame and a single glazing bar.
+    frame = (232, 230, 224, 255)
+    draw.rectangle([left, top, left + width, top + height], outline=frame, width=5)
+    draw.line([(left + width // 2, top), (left + width // 2, top + height)], fill=frame, width=4)
+
+    # Sill, projecting a little either side with a shadow under it.
+    draw.rectangle(
+        [left - 10, top + height, left + width + 10, top + height + 11], fill=(214, 210, 201, 255)
+    )
+    draw.rectangle(
+        [left - 10, top + height + 11, left + width + 10, top + height + 20], fill=(0, 0, 0, 70)
+    )
+
+
+def draw_clutter(cell: Image.Image, rng) -> None:
+    """Air-conditioners, a balcony rail, grime. The things renders leave out."""
+    draw = ImageDraw.Draw(cell, "RGBA")
+
+    if rng() > 0.68:
+        # Split air-conditioner box, bracketed under the window.
+        width = int(CELL_W * 0.2)
+        height = int(CELL_H * 0.12)
+        left = int(CELL_W * (0.18 + rng() * 0.5))
+        top = int(CELL_H * 0.66)
+        draw.rectangle([left, top, left + width, top + height], fill=(196, 194, 188, 255))
+        draw.rectangle([left, top, left + width, top + height], outline=(120, 118, 112, 255), width=2)
+        draw.rectangle([left, top + height, left + width, top + height + 7], fill=(0, 0, 0, 80))
+
+    if rng() > 0.72:
+        # Balcony rail across the bay.
+        top = int(CELL_H * 0.62)
+        draw.rectangle([0, top, CELL_W, top + 6], fill=(92, 90, 86, 255))
+        for bar in range(0, CELL_W, 18):
+            draw.line([(bar, top), (bar, top + int(CELL_H * 0.12))], fill=(92, 90, 86, 230), width=3)
+
+    # Grime running down from the sill, which every wall in a dusty city has.
+    if rng() > 0.45:
+        for _ in range(int(2 + rng() * 4)):
+            x = rng() * CELL_W
+            draw.line(
+                [(x, CELL_H * 0.55), (x + (rng() - 0.5) * 12, CELL_H)],
+                fill=(40, 36, 30, int(22 + rng() * 34)),
+                width=int(4 + rng() * 14),
+            )
+
+
+def main() -> None:
+    walls = load_walls(sys.argv[1:])
+    atlas = Image.new("RGB", (ATLAS_W, ATLAS_H))
+    rng = deterministic(20261227)
+
+    for row in range(ROWS):
+        for column in range(COLUMNS):
+            wall = walls[int(rng() * len(walls)) % len(walls)].copy()
+
+            # Shift the wall sample so neighbouring bays are not clones.
+            # Wrapping, not an affine: an affine slides the image off its own
+            # canvas and leaves the vacated strip black.
+            wall = ImageChops.offset(wall, int(rng() * CELL_W), int(rng() * CELL_H))
+
+            cell = wall.convert("RGBA")
+            draw_window(cell, rng)
+            draw_clutter(cell, rng)
+
+            atlas.paste(cell.convert("RGB"), (column * CELL_W, row * CELL_H))
+
+    # A whisper of blur hides the seam between the drawn parts and the scan.
+    atlas = atlas.filter(ImageFilter.GaussianBlur(0.4))
+
+    os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
+    atlas.save(OUTPUT)
+    print(
+        f"wrote {OUTPUT} ({ATLAS_W}x{ATLAS_H}, "
+        f"{COLUMNS * BAY_W_M:.1f} m x {ROWS * STOREY_M:.1f} m per tile)"
+    )
+
+
+if __name__ == "__main__":
+    main()

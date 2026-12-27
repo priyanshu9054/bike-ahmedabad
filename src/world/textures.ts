@@ -14,11 +14,17 @@
  * the real-world size of one tile of the pattern.
  */
 
-import { RepeatWrapping, SRGBColorSpace, Texture } from 'three';
+import { RepeatWrapping, SRGBColorSpace, Texture, TextureLoader } from 'three';
 
 /** One window bay: 2.4 m across, one storey tall. */
 const BAY_WIDTH_M = 2.4;
 const STOREY_M = 3.2;
+
+/** Bays and storeys in the facade sheet. Must match `build-facades.py`. */
+const FACADE_BAYS = 4;
+const FACADE_STOREYS = 4;
+
+const FACADE_PATH = 'textures/facade.png';
 
 /** Deterministic noise, so a reload does not reshuffle the grain. */
 function noise(x: number, y: number, salt: number): number {
@@ -68,42 +74,52 @@ function speckle(
 }
 
 /**
- * A facade bay: window, sill, and the wall around it.
+ * The facade sheet: photographed brick, plaster and concrete with windows.
  *
- * The window is dark rather than reflective because these are Lambert-lit
- * boxes seen from a bike — what matters is that a building has a grid of
- * openings and a floor line, not that the glass is convincing.
+ * Built offline by `scripts/models/build-facades.py` rather than drawn here,
+ * because a wall is the one surface a rider passes close enough to read, and
+ * a drawn one reads as a spreadsheet pinned to a box.
+ *
+ * The sheet covers four bays by four storeys. UVs are world-space metres, so
+ * two buildings in different places land on different parts of it and come
+ * out looking different without any per-building work.
  */
 export function facadeTexture(): Texture {
+  const texture = new TextureLoader().load(FACADE_PATH);
+  texture.colorSpace = SRGBColorSpace;
+  texture.wrapS = RepeatWrapping;
+  texture.wrapT = RepeatWrapping;
+  texture.repeat.set(1 / (BAY_WIDTH_M * FACADE_BAYS), 1 / (STOREY_M * FACADE_STOREYS));
+  texture.anisotropy = 8;
+  return texture;
+}
+
+/**
+ * Rooftops: dust, patches and the odd water tank's shadow.
+ *
+ * Deliberately featureless. In a city of flat roofs you see a great many of
+ * them from any bridge or flyover, and anything regular up there tiles into
+ * an obvious grid.
+ */
+export function roofTexture(): Texture {
   const size = 128;
   const { element, context } = canvas(size);
 
   context.fillStyle = '#ffffff';
   context.fillRect(0, 0, size, size);
 
-  // Floor line along the bottom of the bay.
-  context.fillStyle = 'rgba(0, 0, 0, 0.17)';
-  context.fillRect(0, size - 7, size, 7);
-  context.fillStyle = 'rgba(255, 255, 255, 0.55)';
-  context.fillRect(0, size - 11, size, 4);
+  for (let i = 0; i < 18; i++) {
+    const x = noise(i, 41, 13) * size;
+    const y = noise(i, 43, 14) * size;
+    const r = 4 + noise(i, 47, 15) * 22;
+    context.fillStyle = `rgba(0, 0, 0, ${(0.03 + noise(i, 53, 16) * 0.06).toFixed(3)})`;
+    context.beginPath();
+    context.ellipse(x, y, r, r * 0.8, noise(i, 59, 17) * Math.PI, 0, Math.PI * 2);
+    context.fill();
+  }
 
-  // The opening, inset from the bay so neighbouring windows keep a pier.
-  const left = Math.round(size * 0.26);
-  const width = Math.round(size * 0.48);
-  const top = Math.round(size * 0.2);
-  const height = Math.round(size * 0.46);
-
-  context.fillStyle = 'rgba(0, 0, 0, 0.52)';
-  context.fillRect(left, top, width, height);
-
-  // Reveal on the sunlit side and a sill under it, which is what gives the
-  // opening depth without any geometry.
-  context.fillStyle = 'rgba(255, 255, 255, 0.5)';
-  context.fillRect(left - 3, top, 3, height);
-  context.fillRect(left - 4, top + height, width + 8, 4);
-
-  speckle(context, size, 10, 1);
-  return finish(element, 1 / BAY_WIDTH_M, 1 / STOREY_M);
+  speckle(context, size, 20, 18);
+  return finish(element, 1 / 7, 1 / 7);
 }
 
 /** Tarmac: grain, plus the odd patch and crack. */

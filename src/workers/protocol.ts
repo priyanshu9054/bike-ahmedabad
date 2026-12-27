@@ -20,6 +20,7 @@ export interface BuildTileResponse {
   readonly type: 'built';
   readonly id: TileId;
   readonly buildings: GeometryBuffers;
+  readonly roofs: GeometryBuffers;
   readonly roads: GeometryBuffers;
   readonly areas: GeometryBuffers;
   /**
@@ -51,6 +52,10 @@ export function transferablesOf(response: WorkerResponse): Transferable[] {
     response.buildings.normals.buffer,
     response.buildings.colors.buffer,
     response.buildings.uvs.buffer,
+    response.roofs.positions.buffer,
+    response.roofs.normals.buffer,
+    response.roofs.colors.buffer,
+    response.roofs.uvs.buffer,
     response.roads.positions.buffer,
     response.roads.normals.buffer,
     response.roads.colors.buffer,

@@ -25,7 +25,7 @@ import {
 import { TILE_SIZE_M } from '@/config/city';
 import type { GroundPoint } from '@/world/geo';
 import type { GeometryBuffers } from '@/world/mesh';
-import { facadeTexture, groundTexture, roadTexture } from '@/world/textures';
+import { facadeTexture, groundTexture, roadTexture, roofTexture } from '@/world/textures';
 import { PLACEMENT_STRIDE, PROP_KIND_COUNT } from '@/world/features';
 import type { PropModel } from '@/world/props';
 import type { ActorPlacement } from '@/world/crowd';
@@ -50,6 +50,7 @@ const MAX_WORKERS = 4;
 
 interface LoadedTile {
   readonly buildings: Mesh | undefined;
+  readonly roofs: Mesh | undefined;
   readonly roads: Mesh | undefined;
   readonly areas: Mesh | undefined;
   /** One instanced mesh per prop kind present on this tile. */
@@ -103,6 +104,14 @@ export class CityStreamer {
     roughness: 0.92,
     metalness: 0,
     map: facadeTexture(),
+  });
+
+  /** Rooftops: flat, dusty, and nothing like a wall. */
+  private readonly roofMaterial = new MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 1,
+    metalness: 0,
+    map: roofTexture(),
   });
 
   private readonly roadMaterial = new MeshStandardMaterial({
@@ -349,9 +358,11 @@ export class CityStreamer {
     for (const tile of this.loaded.values()) this.disposeTile(tile);
     this.loaded.clear();
     this.buildingMaterial.map?.dispose();
+    this.roofMaterial.map?.dispose();
     this.roadMaterial.map?.dispose();
     this.areaMaterial.map?.dispose();
     this.buildingMaterial.dispose();
+    this.roofMaterial.dispose();
     this.roadMaterial.dispose();
     this.areaMaterial.dispose();
   }
@@ -404,9 +415,10 @@ export class CityStreamer {
       console.warn(`tile ${key} could not be built: ${response.reason}`);
     } else {
       const buildings = makeMesh(response.buildings, this.buildingMaterial, true);
+      const roofs = makeMesh(response.roofs, this.roofMaterial, true);
       const roads = makeMesh(response.roads, this.roadMaterial, false);
       const areas = makeMesh(response.areas, this.areaMaterial, false);
-      for (const mesh of [buildings, roads, areas]) {
+      for (const mesh of [buildings, roofs, roads, areas]) {
         if (mesh !== undefined) this.root.add(mesh);
       }
 
@@ -420,6 +432,7 @@ export class CityStreamer {
 
       this.loaded.set(key, {
         buildings,
+        roofs,
         roads,
         areas,
         props,
@@ -437,7 +450,7 @@ export class CityStreamer {
   }
 
   private disposeTile(tile: LoadedTile): void {
-    for (const mesh of [tile.buildings, tile.roads, tile.areas]) {
+    for (const mesh of [tile.buildings, tile.roofs, tile.roads, tile.areas]) {
       if (mesh === undefined) continue;
       this.root.remove(mesh);
       mesh.geometry.dispose();

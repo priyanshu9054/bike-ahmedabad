@@ -38,15 +38,23 @@ export const ROAD_WIDTHS: Readonly<Record<RoadKind, number>> = {
   [RoadKind.Footway]: 2.5,
 };
 
-/** Rooftop and wall tints, chosen to read as Ahmedabad's sandstone and render stock. */
+/**
+ * Wall tints, multiplied over the photographed facade sheet.
+ *
+ * Near-white on purpose. These used to be the whole colour of a building, so
+ * they carried Ahmedabad's sandstone; now a photograph of brick or plaster
+ * does that, and tinting it by sandstone only turns every wall muddy. What
+ * is left is a nudge per kind — and, just as importantly, the channel the
+ * baked contact shading and storey banding ride on.
+ */
 export const BUILDING_COLOURS: Readonly<Record<BuildingKind, number>> = {
-  [BuildingKind.Generic]: 0xc9b8a2,
-  [BuildingKind.Residential]: 0xd3bda4,
-  [BuildingKind.Commercial]: 0xbdbfc4,
-  [BuildingKind.Civic]: 0xcfc9bb,
-  [BuildingKind.Worship]: 0xe0d6c3,
-  [BuildingKind.Industrial]: 0xa9a9a4,
-  [BuildingKind.Heritage]: 0xc08f63,
+  [BuildingKind.Generic]: 0xeae6de,
+  [BuildingKind.Residential]: 0xeee7db,
+  [BuildingKind.Commercial]: 0xe6e8ea,
+  [BuildingKind.Civic]: 0xeeebe3,
+  [BuildingKind.Worship]: 0xf2ece0,
+  [BuildingKind.Industrial]: 0xe2e2e0,
+  [BuildingKind.Heritage]: 0xf0ddc6,
 };
 
 export const ROAD_COLOURS: Readonly<Record<RoadKind, number>> = {
