@@ -25,7 +25,7 @@ import {
 import { TILE_SIZE_M } from '@/config/city';
 import type { GroundPoint } from '@/world/geo';
 import type { GeometryBuffers } from '@/world/mesh';
-import { facadeTexture, groundTexture, roadTexture, roofTexture } from '@/world/textures';
+import { facadeSurface, groundSurface, roadSurface, roofSurface } from '@/world/textures';
 import { PLACEMENT_STRIDE, PROP_KIND_COUNT } from '@/world/features';
 import type { PropModel } from '@/world/props';
 import type { ActorPlacement } from '@/world/crowd';
@@ -99,11 +99,18 @@ export class CityStreamer {
    * ambient and a little sheen. Everything here is rough, unpolished
    * masonry and tarmac, so metalness stays at zero throughout.
    */
+  /**
+   * Standard materials with relief and gloss, not just colour.
+   *
+   * `normalScale` is left at one: the sheets were authored at the strength
+   * they should be read at, and scaling it here would mean two places to
+   * tune the same thing.
+   */
   private readonly buildingMaterial = new MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.92,
+    roughness: 1,
     metalness: 0,
-    map: facadeTexture(),
+    ...facadeSurface(),
   });
 
   /** Rooftops: flat, dusty, and nothing like a wall. */
@@ -111,24 +118,23 @@ export class CityStreamer {
     vertexColors: true,
     roughness: 1,
     metalness: 0,
-    map: roofTexture(),
+    ...roofSurface(),
   });
 
   private readonly roadMaterial = new MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.96,
+    roughness: 1,
     metalness: 0,
-    map: roadTexture(),
+    ...roadSurface(),
   });
 
   private readonly areaMaterial = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 1,
     metalness: 0,
-    map: groundTexture(),
+    ...groundSurface(),
   });
 
-  /** Model geometry and material by prop kind, once the glTF has arrived. */
   private propModels: readonly (PropModel | undefined)[] = [];
 
   /** Placements held back because the models had not loaded yet. */
@@ -357,10 +363,16 @@ export class CityStreamer {
     for (const worker of this.workers) worker.terminate();
     for (const tile of this.loaded.values()) this.disposeTile(tile);
     this.loaded.clear();
-    this.buildingMaterial.map?.dispose();
-    this.roofMaterial.map?.dispose();
-    this.roadMaterial.map?.dispose();
-    this.areaMaterial.map?.dispose();
+    for (const material of [
+      this.buildingMaterial,
+      this.roofMaterial,
+      this.roadMaterial,
+      this.areaMaterial,
+    ]) {
+      material.map?.dispose();
+      material.normalMap?.dispose();
+      material.roughnessMap?.dispose();
+    }
     this.buildingMaterial.dispose();
     this.roofMaterial.dispose();
     this.roadMaterial.dispose();

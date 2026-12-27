@@ -344,7 +344,7 @@ def build_tree(index: int):
         parts.append(limb)
 
     # Canopy cards over an ellipsoid shell, facing outwards.
-    for card in range(26):
+    for card in range(54):
         theta = rng() * math.tau
         height = rng()
         radius = spread * (0.45 + 0.55 * math.sin(math.pi * (0.25 + height * 0.7)))
@@ -359,7 +359,7 @@ def build_tree(index: int):
                 f"tree_card_{card}",
                 (x * 0.72, y * 0.72, z),
                 direction,
-                spread * (1.0 + rng() * 0.55),
+                spread * (0.42 + rng() * 0.3),
                 SPRAY_CELLS[card % len(SPRAY_CELLS)],
             )
         )

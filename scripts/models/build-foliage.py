@@ -47,11 +47,21 @@ SPRAY_COUNT = 3
 #: The leaf source is a 3x3 grid of individual leaves.
 LEAF_GRID = 3
 
-#: Leaves per spray. Enough to read as foliage, few enough to stay crisp.
-LEAVES_PER_SPRAY = 22
+#: Leaves per spray.
+#:
+#: A card is about 1.2 m across in the world, so at 22 leaves each one came
+#: out over a metre wide. Packing many more, much smaller leaves into the
+#: same card is what makes a canopy read as leaves rather than as cabbage.
+LEAVES_PER_SPRAY = 110
 
 #: Twig colour, drawn under the leaves.
-TWIG = (74, 58, 40, 255)
+#:
+#: Thin, and drawn only in the lower half. At card scale a 7 px stem became a
+#: 7 cm by 5 m black pole hanging in the sky, which is what all those dark
+#: streaks through the canopy were.
+TWIG = (74, 58, 40, 215)
+TWIG_WIDTH = 2
+TWIG_BRANCH_WIDTH = 1
 
 
 def deterministic(seed: int):
@@ -103,7 +113,7 @@ def draw_twig(spray: Image.Image, rng) -> list[tuple[int, int, float]]:
     base = (CELL // 2, CELL - 10)
     tip = (CELL // 2 + int((rng() - 0.5) * CELL * 0.22), 24)
 
-    draw.line([base, tip], fill=TWIG, width=7)
+    draw.line([base, tip], fill=TWIG, width=TWIG_WIDTH)
 
     points = []
     for index in range(LEAVES_PER_SPRAY):
@@ -113,14 +123,17 @@ def draw_twig(spray: Image.Image, rng) -> list[tuple[int, int, float]]:
         y = base[1] + (tip[1] - base[1]) * t
 
         side = -1 if index % 2 else 1
-        spread = CELL * 0.33 * (1.0 - t * 0.45) * (0.45 + rng() * 0.85)
+        spread = CELL * 0.42 * (1.0 - t * 0.35) * (0.35 + rng() * 0.95)
         angle = side * (35 + rng() * 45)
 
         leaf_x = x + side * spread * (0.4 + rng() * 0.6)
         leaf_y = y - CELL * 0.04 * rng()
 
         # A short side stem out to the leaf.
-        draw.line([(x, y), (leaf_x, leaf_y)], fill=TWIG, width=3)
+        # Only the lowest stems are drawn; higher up the leaves hide them
+        # anyway and every visible one reads as a stick from below.
+        if t < 0.45:
+            draw.line([(x, y), (leaf_x, leaf_y)], fill=TWIG, width=TWIG_BRANCH_WIDTH)
         points.append((int(leaf_x), int(leaf_y), angle))
 
     return points
@@ -133,7 +146,7 @@ def build_spray(leaves: list[Image.Image], seed: int) -> Image.Image:
     for leaf_x, leaf_y, angle in draw_twig(spray, rng):
         leaf = leaves[int(rng() * len(leaves)) % len(leaves)]
 
-        scale = (CELL * 0.26 * (0.7 + rng() * 0.6)) / max(leaf.width, leaf.height)
+        scale = (CELL * 0.085 * (0.7 + rng() * 0.6)) / max(leaf.width, leaf.height)
         sized = leaf.resize(
             (max(8, int(leaf.width * scale)), max(8, int(leaf.height * scale))), Image.LANCZOS
         )

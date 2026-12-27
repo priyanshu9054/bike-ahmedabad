@@ -79,8 +79,9 @@ export async function loadPropModels(
       material.alphaTest = 0.45;
       material.transparent = false;
       material.side = DoubleSide;
-      // The atlas carries its own colour; vertex colour would tint it.
-      material.vertexColors = false;
+      // The atlas carries the colour, but vertex colour still carries the
+      // baked shading — dropping it is what left trunks reading as black.
+      material.vertexColors = true;
     }
 
     byName.set(node.name, { geometry, material });

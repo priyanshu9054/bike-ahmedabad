@@ -21,7 +21,20 @@ four, the tile is 9.6 m by 12.8 m, and because the projection is absolute,
 two buildings in different places land on different parts of the sheet and
 come out looking different for free.
 
-Output: public/textures/facade.png
+## Three maps, not one
+
+Colour alone is why the city looked flat. A wall needs relief — the recess a
+window sits in, the lip of a sill, the mortar between bricks — and that is
+carried by a normal map, not by paint. Roughness matters nearly as much:
+glass and wet-looking stone must not scatter light the way plaster does.
+
+So each cell is drawn three times over: albedo, a height field that becomes
+the normal, and a roughness mask.
+
+Outputs:
+  public/textures/facade.jpg         albedo
+  public/textures/facade-normal.jpg  relief
+  public/textures/facade-rough.jpg   gloss
 """
 
 from __future__ import annotations
@@ -32,7 +45,12 @@ import sys
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUTPUT = os.path.join(HERE, "..", "..", "public", "textures", "facade.png")
+OUT_DIR = os.path.join(HERE, "..", "..", "public", "textures")
+
+#: How much the drawn relief (window recess, sill, frame) bends the normal,
+#: against how much the photographed wall grain does.
+RELIEF_STRENGTH = 2.6
+GRAIN_STRENGTH = 0.55
 
 #: One window bay, in metres. The runtime repeat must match.
 BAY_W_M = 2.4
@@ -61,17 +79,26 @@ def deterministic(seed: int):
     return next_float
 
 
-def load_walls(paths: list[str]) -> list[Image.Image]:
-    walls = []
-    for path in paths:
-        wall = Image.open(path).convert("RGB").resize((CELL_W, CELL_H), Image.LANCZOS)
-        walls.append(wall)
+def load_set(path: str) -> dict:
+    """A wall and whatever of its PBR maps sit beside it."""
+    base = path.replace("_Color.jpg", "")
+    out = {"colour": Image.open(path).convert("RGB").resize((CELL_W, CELL_H), Image.LANCZOS)}
+    for key, suffix in (("normal", "_NormalGL.jpg"), ("rough", "_Roughness.jpg")):
+        candidate = base + suffix
+        if os.path.exists(candidate):
+            mode = "RGB" if key == "normal" else "L"
+            out[key] = Image.open(candidate).convert(mode).resize((CELL_W, CELL_H), Image.LANCZOS)
+    return out
+
+
+def load_walls(paths: list[str]) -> list[dict]:
+    walls = [load_set(path) for path in paths]
     if not walls:
         raise SystemExit("no wall textures given")
     return walls
 
 
-def draw_window(cell: Image.Image, rng) -> None:
+def draw_window(cell: Image.Image, rng) -> tuple[int, int, int, int]:
     """A window with a reveal, a frame, glass and a sill."""
     draw = ImageDraw.Draw(cell, "RGBA")
 
@@ -103,6 +130,8 @@ def draw_window(cell: Image.Image, rng) -> None:
     draw.rectangle(
         [left - 10, top + height + 11, left + width + 10, top + height + 20], fill=(0, 0, 0, 70)
     )
+
+    return left, top, width, height
 
 
 def draw_clutter(cell: Image.Image, rng) -> None:
@@ -137,34 +166,128 @@ def draw_clutter(cell: Image.Image, rng) -> None:
             )
 
 
+def draw_relief(rng_values, cell_rng) -> "Image.Image":
+    """A height field for one bay: wall, window recess, frame, sill."""
+    height = Image.new("L", (CELL_W, CELL_H), 128)
+    draw = ImageDraw.Draw(height)
+
+    left, top, width, win_h = rng_values
+
+    # The opening is cut back into the wall.
+    draw.rectangle([left, top, left + width, top + win_h], fill=70)
+    # Frame stands slightly proud of the glass.
+    draw.rectangle([left, top, left + width, top + win_h], outline=150, width=5)
+    draw.line([(left + width // 2, top), (left + width // 2, top + win_h)], fill=146, width=4)
+    # Sill projects furthest of all.
+    draw.rectangle([left - 10, top + win_h, left + width + 10, top + win_h + 11], fill=200)
+
+    if cell_rng() > 0.72:
+        # Balcony rail, standing off the wall.
+        rail = int(CELL_H * 0.62)
+        draw.rectangle([0, rail, CELL_W, rail + 6], fill=186)
+
+    return height.filter(ImageFilter.GaussianBlur(1.2))
+
+
+def draw_roughness(rng_values, cell_rng) -> "Image.Image":
+    """Masonry is rough, glass is not, metal sits between."""
+    rough = Image.new("L", (CELL_W, CELL_H), 225)
+    draw = ImageDraw.Draw(rough)
+
+    left, top, width, win_h = rng_values
+    draw.rectangle([left, top, left + width, top + win_h], fill=38)
+    draw.rectangle([left, top, left + width, top + win_h], outline=150, width=5)
+    draw.rectangle([left - 10, top + win_h, left + width + 10, top + win_h + 11], fill=168)
+
+    if cell_rng() > 0.45:
+        # Damp streaks below the sill read glossier than dry plaster.
+        for _ in range(3):
+            x = cell_rng() * CELL_W
+            draw.line([(x, CELL_H * 0.55), (x, CELL_H)], fill=176, width=int(6 + cell_rng() * 14))
+
+    return rough.filter(ImageFilter.GaussianBlur(0.8))
+
+
+def height_to_normal(height: "Image.Image", strength: float) -> "Image.Image":
+    """Sobel the height field into a tangent-space normal map."""
+    import numpy as np
+
+    h = np.asarray(height, dtype=np.float32) / 255.0
+    # Wrap at the edges so a tiled wall has no seam running down it.
+    dx = (np.roll(h, -1, axis=1) - np.roll(h, 1, axis=1)) * strength
+    dy = (np.roll(h, -1, axis=0) - np.roll(h, 1, axis=0)) * strength
+
+    nx, ny, nz = -dx, dy, np.ones_like(h)
+    length = np.sqrt(nx * nx + ny * ny + nz * nz)
+    packed = np.stack(
+        [(nx / length * 0.5 + 0.5) * 255, (ny / length * 0.5 + 0.5) * 255, (nz / length * 0.5 + 0.5) * 255],
+        axis=-1,
+    ).astype(np.uint8)
+    return Image.fromarray(packed, "RGB")
+
+
+def blend_normals(structural: "Image.Image", grain: "Image.Image", amount: float) -> "Image.Image":
+    """Lay the photographed grain over the drawn relief."""
+    import numpy as np
+
+    a = np.asarray(structural, dtype=np.float32) / 127.5 - 1.0
+    b = np.asarray(grain.resize(structural.size), dtype=np.float32) / 127.5 - 1.0
+
+    out = a.copy()
+    out[:, :, :2] += b[:, :, :2] * amount
+    length = np.linalg.norm(out, axis=-1, keepdims=True)
+    length[length == 0] = 1
+    return Image.fromarray((((out / length) * 0.5 + 0.5) * 255).astype(np.uint8), "RGB")
+
+
 def main() -> None:
     walls = load_walls(sys.argv[1:])
-    atlas = Image.new("RGB", (ATLAS_W, ATLAS_H))
+    albedo = Image.new("RGB", (ATLAS_W, ATLAS_H))
+    relief = Image.new("L", (ATLAS_W, ATLAS_H), 128)
+    grain = Image.new("RGB", (ATLAS_W, ATLAS_H), (128, 128, 255))
+    rough = Image.new("L", (ATLAS_W, ATLAS_H), 225)
     rng = deterministic(20261227)
 
     for row in range(ROWS):
         for column in range(COLUMNS):
-            wall = walls[int(rng() * len(walls)) % len(walls)].copy()
+            source = walls[int(rng() * len(walls)) % len(walls)]
 
             # Shift the wall sample so neighbouring bays are not clones.
             # Wrapping, not an affine: an affine slides the image off its own
             # canvas and leaves the vacated strip black.
-            wall = ImageChops.offset(wall, int(rng() * CELL_W), int(rng() * CELL_H))
+            shift = (int(rng() * CELL_W), int(rng() * CELL_H))
+            wall = ImageChops.offset(source["colour"], *shift)
 
             cell = wall.convert("RGBA")
-            draw_window(cell, rng)
+            box = draw_window(cell, rng)
             draw_clutter(cell, rng)
 
-            atlas.paste(cell.convert("RGB"), (column * CELL_W, row * CELL_H))
+            at = (column * CELL_W, row * CELL_H)
+            albedo.paste(cell.convert("RGB"), at)
+            relief.paste(draw_relief(box, rng), at)
+            rough.paste(draw_roughness(box, rng), at)
+            if "normal" in source:
+                grain.paste(ImageChops.offset(source["normal"], *shift), at)
+            if "rough" in source:
+                # Let the scan's own roughness vary the drawn mask a little.
+                scan = ImageChops.offset(source["rough"], *shift)
+                rough.paste(
+                    Image.blend(rough.crop((at[0], at[1], at[0] + CELL_W, at[1] + CELL_H)), scan, 0.35),
+                    at,
+                )
 
     # A whisper of blur hides the seam between the drawn parts and the scan.
-    atlas = atlas.filter(ImageFilter.GaussianBlur(0.4))
+    albedo = albedo.filter(ImageFilter.GaussianBlur(0.4))
+    normal = blend_normals(height_to_normal(relief, RELIEF_STRENGTH), grain, GRAIN_STRENGTH)
 
-    os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
-    atlas.save(OUTPUT)
+    os.makedirs(OUT_DIR, exist_ok=True)
+    albedo.save(os.path.join(OUT_DIR, "facade.jpg"), quality=88)
+    normal.save(os.path.join(OUT_DIR, "facade-normal.jpg"), quality=90)
+    rough.save(os.path.join(OUT_DIR, "facade-rough.jpg"), quality=86)
+
     print(
-        f"wrote {OUTPUT} ({ATLAS_W}x{ATLAS_H}, "
-        f"{COLUMNS * BAY_W_M:.1f} m x {ROWS * STOREY_M:.1f} m per tile)"
+        f"wrote facade.jpg / facade-normal.jpg / facade-rough.jpg "
+        f"({ATLAS_W}x{ATLAS_H}, {COLUMNS * BAY_W_M:.1f} m x {ROWS * STOREY_M:.1f} m per tile)"
     )
 
 

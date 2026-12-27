@@ -30,6 +30,8 @@ import {
   type WebGLRenderer,
 } from 'three';
 
+import { groundSurface } from '@/world/textures';
+
 /** Afternoon haze over the city; also the fog and sky-horizon colour. */
 const HAZE = 0xc9ccc8;
 const ZENITH = 0x6f9ec4;
@@ -152,7 +154,16 @@ export class Environment {
 
     this.ground = new Mesh(
       new PlaneGeometry(GROUND_RADIUS_M * 2, GROUND_RADIUS_M * 2),
-      new MeshStandardMaterial({ color: GROUND, roughness: 1, metalness: 0 }),
+      // The backdrop is most of what a rider sees on the riverfront, so it
+      // gets the same scanned ground as the mapped land cover rather than a
+      // flat fill. Tinted, because the plane stands in for everything the
+      // tiles do not describe and should not out-shout what they do.
+      new MeshStandardMaterial({
+        color: GROUND,
+        roughness: 1,
+        metalness: 0,
+        ...groundSurface(),
+      }),
     );
     this.ground.rotation.x = -Math.PI / 2;
     // Bottom of the stack, by a wide enough margin that nothing z-fights with
@@ -187,10 +198,12 @@ export class Environment {
     frustum.far = 1_400;
     frustum.updateProjectionMatrix();
 
-    // Long shadows at a grazing sun angle self-shadow badly without a slope
-    // term; normal bias is what removes the acne on the sunlit walls.
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.25;
+    // Enough bias to kill acne on the sunlit walls, and no more. At 0.25 the
+    // shadow lookup was displaced a quarter of a metre along the surface
+    // normal, which detaches the contact shadow under anything person-sized
+    // and leaves pedestrians hovering over their own shadows.
+    this.sun.shadow.bias = -0.0002;
+    this.sun.shadow.normalBias = 0.02;
 
     scene.add(this.sun);
     scene.add(this.sun.target);

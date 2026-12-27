@@ -89,7 +89,7 @@ blender --background --python scripts/models/build-props.py
 
 The pedestrians are CC0 characters from
 [kayquer/low-poly-characters-rigged-animated](https://github.com/kayquer/low-poly-characters-rigged-animated),
-rigged and animated. `public/models/CREDITS.md` records what came from where.
+rigged and animated. `ASSETS.md` records what came from where, and under what licence.
 
 Any model is optional. A missing file logs a warning and the game falls back
 to the low-poly stand-in in `props.glb`, so the city is always ridable.
@@ -98,4 +98,4 @@ to the low-poly stand-in in `props.glb`, so the city is always ridable.
 
 MIT. Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright)
 contributors, available under the Open Database License. Bundled models are
-covered by `public/models/CREDITS.md`.
+covered by `ASSETS.md`.

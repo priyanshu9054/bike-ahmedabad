@@ -1,169 +1,94 @@
 /**
- * Surface detail, drawn at startup rather than downloaded.
+ * Surface maps: albedo, relief and gloss for every material in the city.
  *
- * Flat vertex colour is what makes an extruded city read as foam: a wall with
- * no windows is not a wall, and tarmac with no grain is not a road. Every
- * texture here is generated on a canvas in a few milliseconds, so the look
- * costs nothing in the payload and nothing in a round trip.
+ * Colour alone is what made this look flat. A wall needs relief — the recess
+ * a window sits in, the lip of a sill, the mortar between bricks — and that
+ * is carried by a normal map, not by paint. Roughness matters nearly as much:
+ * glass must not scatter light the way plaster does, and damp tarmac must not
+ * look like dry dust.
  *
- * They are all multiplied over the per-vertex colour, so each one is mostly
- * white and carries only the variation — the hue still comes from the feature
- * kind and the per-building tint.
+ * Everything here is a photographed CC0 scan, composited offline by
+ * `scripts/models/build-facades.py` or copied by hand from ambientCG. See
+ * `public/models/CREDITS.md`.
  *
- * UVs are baked in metres (see `mesh.ts`), so `repeat` here is the inverse of
- * the real-world size of one tile of the pattern.
+ * UVs are baked in world-space metres (see `mesh.ts`), so `repeat` is simply
+ * the inverse of how large one tile of the pattern is in the world.
  */
 
-import { RepeatWrapping, SRGBColorSpace, Texture, TextureLoader } from 'three';
+import { RepeatWrapping, SRGBColorSpace, TextureLoader, type Texture } from 'three';
 
-/** One window bay: 2.4 m across, one storey tall. */
+/** One window bay and one storey, in metres. Must match `build-facades.py`. */
 const BAY_WIDTH_M = 2.4;
 const STOREY_M = 3.2;
 
-/** Bays and storeys in the facade sheet. Must match `build-facades.py`. */
+/** Bays and storeys across the facade sheet. */
 const FACADE_BAYS = 4;
 const FACADE_STOREYS = 4;
 
-const FACADE_PATH = 'textures/facade.png';
+/** World size of one tile of the road and ground scans. */
+const ROAD_TILE_M = 6;
+const GROUND_TILE_M = 9;
+const ROOF_TILE_M = 7;
 
-/** Deterministic noise, so a reload does not reshuffle the grain. */
-function noise(x: number, y: number, salt: number): number {
-  let h = Math.imul(x | 0, 0x27d4eb2d) ^ Math.imul(y | 0, 0x165667b1) ^ Math.imul(salt, 0x9e3779b9);
-  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return ((h ^ (h >>> 16)) >>> 0) / 0x100000000;
+export interface SurfaceMaps {
+  readonly map: Texture;
+  readonly normalMap: Texture;
+  readonly roughnessMap: Texture;
 }
 
-function canvas(size: number): { element: HTMLCanvasElement; context: CanvasRenderingContext2D } {
-  const element = document.createElement('canvas');
-  element.width = size;
-  element.height = size;
-  const context = element.getContext('2d');
-  if (context === null) throw new Error('2d canvas is unavailable');
-  return { element, context };
-}
+const loader = new TextureLoader();
 
-function finish(element: HTMLCanvasElement, repeatX: number, repeatY: number): Texture {
-  const texture = new Texture(element);
-  texture.colorSpace = SRGBColorSpace;
+function tile(path: string, metres: number, colour: boolean): Texture {
+  const texture = loader.load(`textures/${path}`);
+  // Only albedo is colour data; relief and gloss are measurements and must
+  // not be pushed through the sRGB transfer function.
+  if (colour) texture.colorSpace = SRGBColorSpace;
   texture.wrapS = RepeatWrapping;
   texture.wrapT = RepeatWrapping;
-  texture.repeat.set(repeatX, repeatY);
-  texture.anisotropy = 4;
-  texture.needsUpdate = true;
-  return texture;
-}
-
-/** Fine speckle, used to break up any flat surface. */
-function speckle(
-  context: CanvasRenderingContext2D,
-  size: number,
-  amount: number,
-  salt: number,
-): void {
-  const image = context.getImageData(0, 0, size, size);
-  const { data } = image;
-  for (let i = 0; i < data.length; i += 4) {
-    const pixel = i / 4;
-    const shift = (noise(pixel % size, Math.floor(pixel / size), salt) - 0.5) * amount;
-    data[i] = Math.max(0, Math.min(255, (data[i] ?? 0) + shift));
-    data[i + 1] = Math.max(0, Math.min(255, (data[i + 1] ?? 0) + shift));
-    data[i + 2] = Math.max(0, Math.min(255, (data[i + 2] ?? 0) + shift));
-  }
-  context.putImageData(image, 0, 0);
-}
-
-/**
- * The facade sheet: photographed brick, plaster and concrete with windows.
- *
- * Built offline by `scripts/models/build-facades.py` rather than drawn here,
- * because a wall is the one surface a rider passes close enough to read, and
- * a drawn one reads as a spreadsheet pinned to a box.
- *
- * The sheet covers four bays by four storeys. UVs are world-space metres, so
- * two buildings in different places land on different parts of it and come
- * out looking different without any per-building work.
- */
-export function facadeTexture(): Texture {
-  const texture = new TextureLoader().load(FACADE_PATH);
-  texture.colorSpace = SRGBColorSpace;
-  texture.wrapS = RepeatWrapping;
-  texture.wrapT = RepeatWrapping;
-  texture.repeat.set(1 / (BAY_WIDTH_M * FACADE_BAYS), 1 / (STOREY_M * FACADE_STOREYS));
+  texture.repeat.set(1 / metres, 1 / metres);
   texture.anisotropy = 8;
   return texture;
 }
 
+function surface(name: string, metres: number): SurfaceMaps {
+  return {
+    map: tile(`${name}.jpg`, metres, true),
+    normalMap: tile(`${name}-normal.jpg`, metres, false),
+    roughnessMap: tile(`${name}-rough.jpg`, metres, false),
+  };
+}
+
 /**
- * Rooftops: dust, patches and the odd water tank's shadow.
+ * Walls: photographed brick, plaster and concrete with window bays cut in.
  *
- * Deliberately featureless. In a city of flat roofs you see a great many of
- * them from any bridge or flyover, and anything regular up there tiles into
- * an obvious grid.
+ * Non-square repeat, unlike every other surface here: the sheet is four bays
+ * wide by four storeys tall, and a bay is not as tall as it is wide.
  */
-export function roofTexture(): Texture {
-  const size = 128;
-  const { element, context } = canvas(size);
-
-  context.fillStyle = '#ffffff';
-  context.fillRect(0, 0, size, size);
-
-  for (let i = 0; i < 18; i++) {
-    const x = noise(i, 41, 13) * size;
-    const y = noise(i, 43, 14) * size;
-    const r = 4 + noise(i, 47, 15) * 22;
-    context.fillStyle = `rgba(0, 0, 0, ${(0.03 + noise(i, 53, 16) * 0.06).toFixed(3)})`;
-    context.beginPath();
-    context.ellipse(x, y, r, r * 0.8, noise(i, 59, 17) * Math.PI, 0, Math.PI * 2);
-    context.fill();
+export function facadeSurface(): SurfaceMaps {
+  const maps = surface('facade', 1);
+  for (const texture of [maps.map, maps.normalMap, maps.roughnessMap]) {
+    texture.repeat.set(1 / (BAY_WIDTH_M * FACADE_BAYS), 1 / (STOREY_M * FACADE_STOREYS));
   }
-
-  speckle(context, size, 20, 18);
-  return finish(element, 1 / 7, 1 / 7);
+  return maps;
 }
 
-/** Tarmac: grain, plus the odd patch and crack. */
-export function roadTexture(): Texture {
-  const size = 128;
-  const { element, context } = canvas(size);
-
-  context.fillStyle = '#ffffff';
-  context.fillRect(0, 0, size, size);
-
-  // Broad patches, as resurfacing leaves them.
-  for (let i = 0; i < 9; i++) {
-    const x = noise(i, 3, 2) * size;
-    const y = noise(i, 7, 3) * size;
-    const r = 8 + noise(i, 11, 4) * 26;
-    context.fillStyle = `rgba(0, 0, 0, ${(0.03 + noise(i, 13, 5) * 0.05).toFixed(3)})`;
-    context.beginPath();
-    context.ellipse(x, y, r, r * 0.7, noise(i, 17, 6) * Math.PI, 0, Math.PI * 2);
-    context.fill();
-  }
-
-  speckle(context, size, 26, 7);
-  return finish(element, 1 / 6, 1 / 6);
+/** Tarmac. */
+export function roadSurface(): SurfaceMaps {
+  return surface('road', ROAD_TILE_M);
 }
 
-/** Open ground: dust and scrub, nothing regular enough to tile visibly. */
-export function groundTexture(): Texture {
-  const size = 128;
-  const { element, context } = canvas(size);
+/** Open ground: dust and scrub. */
+export function groundSurface(): SurfaceMaps {
+  return surface('ground', GROUND_TILE_M);
+}
 
-  context.fillStyle = '#ffffff';
-  context.fillRect(0, 0, size, size);
-
-  for (let i = 0; i < 26; i++) {
-    const x = noise(i, 23, 8) * size;
-    const y = noise(i, 29, 9) * size;
-    const r = 3 + noise(i, 31, 10) * 16;
-    const dark = noise(i, 37, 11) > 0.5;
-    context.fillStyle = dark ? 'rgba(0, 0, 0, 0.05)' : 'rgba(255, 255, 255, 0.05)';
-    context.beginPath();
-    context.arc(x, y, r, 0, Math.PI * 2);
-    context.fill();
-  }
-
-  speckle(context, size, 16, 12);
-  return finish(element, 1 / 9, 1 / 9);
+/**
+ * Rooftops.
+ *
+ * The ground scan again, at a different scale. A flat roof in this city is
+ * dust over concrete, which is close enough to the ground it was swept off,
+ * and reusing it keeps one more download out of the payload.
+ */
+export function roofSurface(): SurfaceMaps {
+  return surface('ground', ROOF_TILE_M);
 }
