@@ -29,11 +29,12 @@ const WHEEL_RADIUS_M = 0.34;
 /**
  * Where a seated rider sits on the authored bicycle.
  *
- * Measured against that model rather than derived: its saddle is about a
- * metre up and a little behind the bottom bracket.
+ * This is the height of the character's *root*, which sits at their feet,
+ * not of their hips — in the sitting clip the hips ride roughly half a metre
+ * above the root, so the root goes well below the saddle to put them on it.
  */
-const SADDLE_HEIGHT_M = 0.62;
-const SADDLE_SETBACK_M = 0.16;
+const SADDLE_HEIGHT_M = 0.46;
+const SADDLE_SETBACK_M = 0.14;
 
 /** Shared materials: one of each, reused by every part. */
 const MATERIALS = {
@@ -143,8 +144,12 @@ export class Rider {
    * not on the ground.
    */
   useModels(bike: LoadedModel, person?: LoadedModel): void {
+    // The bicycle faces -Z already, which is the way the bike travels at a
+    // heading of zero, so it is left alone. Measured, not assumed: splitting
+    // the mesh along its length and comparing how high each half reaches
+    // puts the handlebars on -Z. Turning it with the rider is what had it
+    // riding backwards.
     const frame = bike.scene;
-    frame.rotation.y = Math.PI;
 
     const bounds = new Box3().setFromObject(frame);
     frame.position.y -= bounds.min.y;
