@@ -21,6 +21,12 @@ export interface BikeState {
   readonly speed: number;
   /** Visual roll into a turn, in radians. */
   readonly lean: number;
+  /** Height of the wheels above the road, in metres. Zero when grounded. */
+  readonly height: number;
+  /** Vertical speed, in m/s. Positive is up. */
+  readonly vertical: number;
+  /** Nose-up angle, in radians. Zero is both wheels down. */
+  readonly pitch: number;
 }
 
 export interface BikeInput {
@@ -28,6 +34,10 @@ export interface BikeInput {
   readonly throttle: number;
   /** +1 steers right, -1 steers left. */
   readonly steer: number;
+  /** Held to hop. Only bites while the wheels are down. */
+  readonly jump: boolean;
+  /** Held to lift the front wheel. Needs speed to do anything. */
+  readonly wheelie: boolean;
 }
 
 /**
@@ -67,6 +77,32 @@ function distanceToSegmentSquared(
 
 const GRAVITY = 9.81;
 
+/**
+ * Hop height is set by the launch speed: 3.4 m/s clears about 59 cm, which
+ * is a kerb and a bit. Enough to be useful, not enough to be a trampoline.
+ */
+const JUMP_SPEED = 3.4;
+
+/** Below this, a hop is just a bounce and the landing reads as a stumble. */
+const MIN_JUMP_HEIGHT_M = 0.04;
+
+/** A wheelie needs momentum; at a crawl the front wheel just drops again. */
+const WHEELIE_MIN_SPEED = 2.6;
+
+/** How far the nose comes up, and how quickly it gets there and back. */
+const WHEELIE_MAX_PITCH = 0.62;
+const WHEELIE_RISE = 2.4;
+const WHEELIE_FALL = 4.5;
+
+/**
+ * Obstacles stop mattering once the wheels are this far up.
+ *
+ * This is the whole point of the hop: a kerb you would otherwise scrape
+ * along can be cleared. Deliberately lower than the kerb itself, so it
+ * takes a real jump rather than a hopeful tap.
+ */
+const AIRBORNE_CLEARANCE_M = 0.2;
+
 export const BIKE = {
   /** Front axle to rear axle, in metres. */
   wheelbase: 1.05,
@@ -102,7 +138,7 @@ export const BIKE = {
 } as const;
 
 export function createBike(x: number, z: number, heading = 0): BikeState {
-  return { x, z, heading, speed: 0, lean: 0 };
+  return { x, z, heading, speed: 0, lean: 0, height: 0, vertical: 0, pitch: 0 };
 }
 
 /** Forward unit vector for a heading, in world x/z. */
@@ -209,6 +245,24 @@ export function step(
   const leanBlend = Math.min(1, BIKE.leanResponse * dt);
   const lean = state.lean + (targetLean - state.lean) * leanBlend;
 
+  // Vertical: a hop launches from the ground, then gravity has it back.
+  const grounded = state.height <= MIN_JUMP_HEIGHT_M;
+  let vertical = state.vertical;
+  if (grounded && input.jump && state.vertical <= 0) vertical = JUMP_SPEED;
+  else vertical -= GRAVITY * dt;
+
+  let height = state.height + vertical * dt;
+  if (height <= 0) {
+    height = 0;
+    vertical = 0;
+  }
+
+  // Wheelie: the nose comes up while it is asked for and there is speed to
+  // hold it, and drops faster than it rises when either stops.
+  const wanted = input.wheelie && speed > WHEELIE_MIN_SPEED ? WHEELIE_MAX_PITCH : 0;
+  const pitchRate = wanted > state.pitch ? WHEELIE_RISE : WHEELIE_FALL;
+  const pitch = state.pitch + (wanted - state.pitch) * Math.min(1, pitchRate * dt);
+
   const forward = headingVector(heading);
   const stepX = forward.x * speed * dt;
   const stepZ = forward.z * speed * dt;
@@ -217,13 +271,18 @@ export function step(
   let z = state.z;
   let blocked = false;
 
-  if (!hitsObstacle(x + stepX, z, BIKE.radius, obstacles)) {
+  // In the air, nothing is in the way. Clearing a kerb is the reward for
+  // timing the hop.
+  const airborne = height > AIRBORNE_CLEARANCE_M;
+  const inTheWay = airborne ? [] : obstacles;
+
+  if (!hitsObstacle(x + stepX, z, BIKE.radius, inTheWay)) {
     x += stepX;
   } else {
     blocked = true;
   }
 
-  if (!hitsObstacle(x, z + stepZ, BIKE.radius, obstacles)) {
+  if (!hitsObstacle(x, z + stepZ, BIKE.radius, inTheWay)) {
     z += stepZ;
   } else {
     blocked = true;
@@ -236,5 +295,8 @@ export function step(
     // Scrubbing a wall bleeds speed rather than halting the rider outright.
     speed: blocked ? Math.max(0, speed - BIKE.wallScrubDeceleration * dt) : speed,
     lean,
+    height,
+    vertical,
+    pitch,
   };
 }

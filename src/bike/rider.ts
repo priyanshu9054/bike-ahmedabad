@@ -182,12 +182,16 @@ export class Rider {
   }
 
   update(state: BikeState, dt: number, steer: number): void {
-    this.object.position.set(state.x, 0, state.z);
+    // The whole rig leaves the ground on a hop.
+    this.object.position.set(state.x, state.height, state.z);
     // Positive rotation about +y turns anticlockwise seen from above, while
     // heading is measured clockwise from north.
     this.object.rotation.y = -state.heading;
 
     this.lean.rotation.z = state.lean;
+    // Nose up for a wheelie. Positive pitch rotates the nose skyward, and
+    // the bike's nose points down -z, so the sign is negative here.
+    this.lean.rotation.x = -state.pitch;
 
     if (this.modelRoot !== undefined) {
       // An authored model carries its own pedalling; the primitive wheels and

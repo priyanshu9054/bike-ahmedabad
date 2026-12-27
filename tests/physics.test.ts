@@ -1,15 +1,22 @@
 import { describe, expect, it } from 'vitest';
 
-import { BIKE, createBike, headingVector, hitsObstacle, step } from '@/bike/physics';
+import {
+  BIKE,
+  createBike,
+  headingVector,
+  hitsObstacle,
+  step,
+  type BikeInput,
+} from '@/bike/physics';
 
-const COAST = { throttle: 0, steer: 0 } as const;
-const PEDAL = { throttle: 1, steer: 0 } as const;
+const COAST = { throttle: 0, steer: 0, jump: false, wheelie: false } as const;
+const PEDAL = { throttle: 1, steer: 0, jump: false, wheelie: false } as const;
 const DT = 1 / 60;
 
 /** Run the model for `seconds`, which is how the loop drives it. */
 function run(
   state: ReturnType<typeof createBike>,
-  input: { throttle: number; steer: number },
+  input: BikeInput,
   seconds: number,
   obstacles: Float32Array[] = [],
 ): ReturnType<typeof createBike> {
@@ -53,31 +60,39 @@ describe('step', () => {
   });
 
   it('never goes into reverse, however hard you brake', () => {
-    const braked = run(createBike(0, 0), { throttle: -1, steer: 0 }, 5);
+    const braked = run(
+      createBike(0, 0),
+      { throttle: -1, steer: 0, jump: false, wheelie: false },
+      5,
+    );
     expect(braked.speed).toBe(0);
   });
 
   it('brakes harder than it coasts', () => {
     const rolling = run(createBike(0, 0), PEDAL, 10);
-    const braked = run(rolling, { throttle: -1, steer: 0 }, 1);
+    const braked = run(rolling, { throttle: -1, steer: 0, jump: false, wheelie: false }, 1);
     const coasted = run(rolling, COAST, 1);
     expect(braked.speed).toBeLessThan(coasted.speed);
   });
 
   it('does not turn while stationary, as a real bike does not', () => {
-    const turned = step(createBike(0, 0), { throttle: 0, steer: 1 }, DT);
+    const turned = step(
+      createBike(0, 0),
+      { throttle: 0, steer: 1, jump: false, wheelie: false },
+      DT,
+    );
     expect(turned.heading).toBeCloseTo(0, 9);
   });
 
   it('turns right for positive steer once moving', () => {
     const rolling = run(createBike(0, 0), PEDAL, 4);
-    const turned = step(rolling, { throttle: 1, steer: 1 }, DT);
+    const turned = step(rolling, { throttle: 1, steer: 1, jump: false, wheelie: false }, DT);
     expect(turned.heading).toBeGreaterThan(rolling.heading);
   });
 
   it('turns left for negative steer', () => {
     const rolling = run(createBike(0, 0), PEDAL, 4);
-    const turned = step(rolling, { throttle: 1, steer: -1 }, DT);
+    const turned = step(rolling, { throttle: 1, steer: -1, jump: false, wheelie: false }, DT);
     expect(turned.heading).toBeLessThan(rolling.heading);
   });
 
@@ -89,8 +104,8 @@ describe('step', () => {
 
   it('leans into a turn, and the other way for the other direction', () => {
     const rolling = run(createBike(0, 0), PEDAL, 6);
-    const right = run(rolling, { throttle: 1, steer: 1 }, 1.5);
-    const left = run(rolling, { throttle: 1, steer: -1 }, 1.5);
+    const right = run(rolling, { throttle: 1, steer: 1, jump: false, wheelie: false }, 1.5);
+    const left = run(rolling, { throttle: 1, steer: -1, jump: false, wheelie: false }, 1.5);
 
     expect(right.lean).toBeGreaterThan(0.02);
     expect(left.lean).toBeLessThan(-0.02);
@@ -103,8 +118,12 @@ describe('step', () => {
   });
 
   it('clamps inputs beyond the valid range', () => {
-    const sane = step(createBike(0, 0), { throttle: 1, steer: 1 }, DT);
-    const silly = step(createBike(0, 0), { throttle: 99, steer: 99 }, DT);
+    const sane = step(createBike(0, 0), { throttle: 1, steer: 1, jump: false, wheelie: false }, DT);
+    const silly = step(
+      createBike(0, 0),
+      { throttle: 99, steer: 99, jump: false, wheelie: false },
+      DT,
+    );
     expect(silly.speed).toBeCloseTo(sane.speed, 9);
   });
 
@@ -112,8 +131,10 @@ describe('step', () => {
     const slow = run(createBike(0, 0), PEDAL, 1);
     const fast = run(createBike(0, 0), PEDAL, 30);
 
-    const slowTurn = step(slow, { throttle: 0, steer: 1 }, DT).heading - slow.heading;
-    const fastTurn = step(fast, { throttle: 0, steer: 1 }, DT).heading - fast.heading;
+    const slowTurn =
+      step(slow, { throttle: 0, steer: 1, jump: false, wheelie: false }, DT).heading - slow.heading;
+    const fastTurn =
+      step(fast, { throttle: 0, steer: 1, jump: false, wheelie: false }, DT).heading - fast.heading;
 
     // Faster still covers more ground per radian, so compare curvature.
     expect(slowTurn / slow.speed).toBeGreaterThan(fastTurn / fast.speed);
@@ -199,5 +220,78 @@ describe('obstacles', () => {
     const angled = run(createBike(0, 0, Math.PI / 4), PEDAL, 6, [wall]);
     expect(angled.z).toBeLessThan(-5);
     expect(angled.x).toBeLessThan(5 + BIKE.radius + 0.5);
+  });
+});
+
+describe('hopping', () => {
+  const HOP: BikeInput = { throttle: 1, steer: 0, jump: true, wheelie: false };
+  const PEDAL_ONLY: BikeInput = { throttle: 1, steer: 0, jump: false, wheelie: false };
+
+  it('leaves the ground and comes back down', () => {
+    let state = createBike(0, 0);
+    let highest = 0;
+
+    // One frame of jump, then let gravity do the rest.
+    state = step(state, HOP, DT);
+    for (let i = 0; i < 200; i++) {
+      state = step(state, PEDAL_ONLY, DT);
+      highest = Math.max(highest, state.height);
+    }
+
+    expect(highest).toBeGreaterThan(0.4);
+    expect(state.height).toBe(0);
+    expect(state.vertical).toBe(0);
+  });
+
+  it('cannot be held down to fly', () => {
+    // Jump held every frame must not stack: once airborne the input is
+    // ignored until the wheels are back down.
+    const flying = run(createBike(0, 0), HOP, 3);
+    expect(flying.height).toBeLessThan(0.7);
+  });
+
+  it('clears a kerb that would stop it on the ground', () => {
+    // A kerb's depth, not a wall's: a hop carries about four and a half
+    // metres of ground, so it clears a step, not a building.
+    // prettier-ignore
+    const kerb = new Float32Array([
+      -10, -10.6, 10, -10, 4,
+      -10, -10.6, 10, -10.6, 10, -10, -10, -10,
+    ]);
+
+    const rolling = run(createBike(0, 0), PEDAL_ONLY, 4, [kerb]);
+    expect(rolling.z).toBeGreaterThan(-10);
+
+    // Same approach, but hopping at the right moment gets over it.
+    let hopped = createBike(0, 0);
+    for (let elapsed = 0; elapsed < 4; elapsed += DT) {
+      const jump = hopped.z < -7.5 && hopped.z > -8.5 && hopped.height === 0;
+      hopped = step(hopped, { throttle: 1, steer: 0, jump, wheelie: false }, DT, [kerb]);
+    }
+    expect(hopped.z).toBeLessThan(-12);
+  });
+});
+
+describe('wheelies', () => {
+  it('lifts the nose once there is speed, and drops it when released', () => {
+    const rolling = run(
+      createBike(0, 0),
+      { throttle: 1, steer: 0, jump: false, wheelie: false },
+      3,
+    );
+    expect(rolling.pitch).toBeCloseTo(0, 5);
+
+    const up = run(rolling, { throttle: 1, steer: 0, jump: false, wheelie: true }, 2);
+    expect(up.pitch).toBeGreaterThan(0.4);
+
+    const down = run(up, { throttle: 0, steer: 0, jump: false, wheelie: false }, 2);
+    expect(down.pitch).toBeLessThan(0.05);
+  });
+
+  it('will not lift at a crawl', () => {
+    // Standing still, asking for a wheelie does nothing: there is no
+    // momentum to hold the front wheel up.
+    const still = run(createBike(0, 0), { throttle: 0, steer: 0, jump: false, wheelie: true }, 2);
+    expect(still.pitch).toBeCloseTo(0, 5);
   });
 });

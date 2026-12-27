@@ -146,7 +146,7 @@ export class CameraDirector {
     if (this.view === 'first-person') {
       this.desiredPosition.set(
         bike.x + forward.x * EYES.ahead,
-        EYES.height,
+        EYES.height + bike.height,
         bike.z + forward.z * EYES.ahead,
       );
       this.desiredTarget.set(
@@ -157,14 +157,18 @@ export class CameraDirector {
       return;
     }
 
+    // Follow a hop, but only partly: a camera that tracks every centimetre
+    // of air makes the jump invisible, because the bike never moves in frame.
+    const lift = bike.height * 0.55;
+
     this.desiredPosition.set(
       bike.x - forward.x * CHASE.behind,
-      CHASE.height,
+      CHASE.height + lift,
       bike.z - forward.z * CHASE.behind,
     );
     this.desiredTarget.set(
       bike.x + forward.x * CHASE.lookAhead,
-      CHASE.lookHeight,
+      CHASE.lookHeight + lift,
       bike.z + forward.z * CHASE.lookAhead,
     );
   }

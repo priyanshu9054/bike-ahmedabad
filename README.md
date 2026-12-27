@@ -14,9 +14,12 @@ in.
 | `W` / `↑` | pedal                                              |
 | `S` / `↓` | brake                                              |
 | `A` / `D` | steer                                              |
+| `Space`   | hop — clears a kerb if you time it                 |
+| `Shift`   | wheelie, once you have some speed                  |
 | `V`       | swap between the chase camera and the rider's eyes |
 
-On a phone: hold the right half of the screen to pedal, the left half to steer.
+On a phone: hold the right half of the screen to pedal, the left half to
+steer. A second finger lifts the front wheel.
 
 ## Running it
 

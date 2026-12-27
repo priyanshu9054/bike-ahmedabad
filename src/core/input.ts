@@ -13,6 +13,8 @@ const PEDAL_KEYS = new Set(['KeyW', 'ArrowUp']);
 const BRAKE_KEYS = new Set(['KeyS', 'ArrowDown']);
 const LEFT_KEYS = new Set(['KeyA', 'ArrowLeft']);
 const RIGHT_KEYS = new Set(['KeyD', 'ArrowRight']);
+const JUMP_KEYS = new Set(['Space']);
+const WHEELIE_KEYS = new Set(['ShiftLeft', 'ShiftRight']);
 
 interface TouchPoint {
   /** -1 at the left screen edge, +1 at the right. */
@@ -72,9 +74,22 @@ export class Controls {
       else steer += touch.steer;
     }
 
+    let jump = false;
+    let wheelie = false;
+    for (const code of this.held) {
+      if (JUMP_KEYS.has(code)) jump = true;
+      if (WHEELIE_KEYS.has(code)) wheelie = true;
+    }
+
+    // A second finger on the left half lifts the nose, which is the only
+    // spare gesture a two-thumb grip leaves.
+    if (this.touches.size > 1) wheelie = true;
+
     return {
       throttle: Math.max(-1, Math.min(1, throttle)),
       steer: Math.max(-1, Math.min(1, steer)),
+      jump,
+      wheelie,
     };
   }
 
@@ -91,7 +106,12 @@ export class Controls {
 
   private isGameKey(code: string): boolean {
     return (
-      PEDAL_KEYS.has(code) || BRAKE_KEYS.has(code) || LEFT_KEYS.has(code) || RIGHT_KEYS.has(code)
+      PEDAL_KEYS.has(code) ||
+      BRAKE_KEYS.has(code) ||
+      LEFT_KEYS.has(code) ||
+      RIGHT_KEYS.has(code) ||
+      JUMP_KEYS.has(code) ||
+      WHEELIE_KEYS.has(code)
     );
   }
 
