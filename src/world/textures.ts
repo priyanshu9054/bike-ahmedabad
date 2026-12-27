@@ -25,6 +25,9 @@ const STOREY_M = 3.2;
 const FACADE_BAYS = 4;
 const FACADE_STOREYS = 4;
 
+/** Bays across the shopfront sheet. */
+const SHOPFRONT_BAYS = 4;
+
 /** World size of one tile of the road and ground scans. */
 const ROAD_TILE_M = 6;
 const GROUND_TILE_M = 9;
@@ -68,6 +71,20 @@ export function facadeSurface(): SurfaceMaps {
   const maps = surface('facade', 1);
   for (const texture of [maps.map, maps.normalMap, maps.roughnessMap]) {
     texture.repeat.set(1 / (BAY_WIDTH_M * FACADE_BAYS), 1 / (STOREY_M * FACADE_STOREYS));
+  }
+  return maps;
+}
+
+/**
+ * Ground-floor shopfronts: shutters, counters, doors, signboards, plinth.
+ *
+ * Four bays across and exactly one storey tall, so a building's lowest
+ * 3.2 m lands on it squarely.
+ */
+export function shopfrontSurface(): SurfaceMaps {
+  const maps = surface('shopfront', 1);
+  for (const texture of [maps.map, maps.normalMap, maps.roughnessMap]) {
+    texture.repeat.set(1 / (BAY_WIDTH_M * SHOPFRONT_BAYS), 1 / STOREY_M);
   }
   return maps;
 }

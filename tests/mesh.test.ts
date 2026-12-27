@@ -135,12 +135,32 @@ describe('buildTileGeometry', () => {
     }
   });
 
-  it('builds a wall quad per storey per edge', () => {
+  it('builds a wall quad per upper storey per edge', () => {
     const { buildings } = buildTileGeometry(tile);
-    // The fixture is 12 m tall, so four storeys at 3.2 m apiece: 4 edges x
-    // 4 storeys x 2 triangles, at 9 floats each. The roof is not in here.
+    // The fixture is 12 m tall, so four storeys at 3.2 m apiece. The ground
+    // one is a shopfront and the roof is its own cap, so three remain here:
+    // 4 edges x 3 storeys x 2 triangles, at 9 floats each.
     const storeys = Math.round(12 / 3.2);
-    expect(buildings.positions.length).toBe(4 * storeys * 2 * 9);
+    expect(buildings.positions.length).toBe(4 * (storeys - 1) * 2 * 9);
+  });
+
+  it('puts the ground storey in the shopfront buffer, down to the base', () => {
+    const { shopfronts } = buildTileGeometry(tile);
+
+    expect(shopfronts.positions.length).toBe(4 * 2 * 9);
+
+    let lowest = Infinity;
+    let highest = -Infinity;
+    for (let i = 1; i < shopfronts.positions.length; i += 3) {
+      const y = shopfronts.positions[i] ?? 0;
+      lowest = Math.min(lowest, y);
+      highest = Math.max(highest, y);
+    }
+
+    // Still sunk below the backdrop so no gap shows at the pavement, and
+    // reaching exactly one storey up.
+    expect(lowest).toBeCloseTo(-0.35, 6);
+    expect(highest).toBeCloseTo(3, 6);
   });
 
   it('caps the roof in its own buffer, flat at the building height', () => {
@@ -176,7 +196,7 @@ describe('buildTileGeometry', () => {
     expect(near.buildings.colors[0]).not.toBeCloseTo(far.buildings.colors[0] ?? -1, 5);
   });
 
-  it('sinks building walls below the backdrop and extrudes to their height', () => {
+  it('starts the upper walls at the shopfront and extrudes to the height', () => {
     const { buildings } = buildTileGeometry(tile);
 
     let lowest = Infinity;
@@ -187,10 +207,9 @@ describe('buildTileGeometry', () => {
       highest = Math.max(highest, y);
     }
 
-    // Walls start under the backdrop plane (-0.30) so no gap can show where a
-    // facade meets the ground, whatever land cover is or is not drawn there.
-    expect(lowest).toBeCloseTo(-0.35, 6);
-    expect(lowest).toBeLessThan(-0.3);
+    // The shopfront below carries the wall down past the backdrop, so the
+    // upper walls begin exactly where it ends.
+    expect(lowest).toBeCloseTo(3, 6);
     expect(highest).toBeCloseTo(12, 6);
   });
 
@@ -299,17 +318,26 @@ describe('buildTileGeometry', () => {
   });
 
   it('enforces a minimum building height so nothing is flat', () => {
-    const { buildings } = buildTileGeometry({
+    // A building this short is a single storey, so all of it is shopfront
+    // and the upper-wall buffer is legitimately empty. The height floor
+    // still has to apply, or the roof would sit on the pavement.
+    const { buildings, shopfronts, roofs } = buildTileGeometry({
       id: { tx: 0, tz: 0 },
       buildings: [{ height: 0, kind: BuildingKind.Generic, footprint: SQUARE }],
       roads: [],
       areas: [],
     });
 
+    expect(buildings.positions.length).toBe(0);
+
     let highest = -Infinity;
-    for (let i = 1; i < buildings.positions.length; i += 3) {
-      highest = Math.max(highest, buildings.positions[i] ?? 0);
+    for (let i = 1; i < shopfronts.positions.length; i += 3) {
+      highest = Math.max(highest, shopfronts.positions[i] ?? 0);
     }
     expect(highest).toBeGreaterThan(1);
+
+    for (let i = 1; i < roofs.positions.length; i += 3) {
+      expect(roofs.positions[i]).toBeCloseTo(2, 6);
+    }
   });
 });

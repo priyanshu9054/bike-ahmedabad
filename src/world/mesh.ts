@@ -49,6 +49,14 @@ export interface TileGeometry {
    * means their own material.
    */
   readonly roofs: GeometryBuffers;
+  /**
+   * The ground storey, split from the walls above it.
+   *
+   * A street at eye level is almost entirely shopfront, and the upper-floor
+   * sheet has no shutters, counters or signboards in it. Its own mesh means
+   * its own atlas.
+   */
+  readonly shopfronts: GeometryBuffers;
   readonly roads: GeometryBuffers;
   readonly areas: GeometryBuffers;
 }
@@ -333,7 +341,12 @@ function contactShade(height: number): number {
   return AO_GROUND_SHADE + (1 - AO_GROUND_SHADE) * t;
 }
 
-function addBuilding(soup: SoupBuilder, roofSoup: SoupBuilder, building: Building): void {
+function addBuilding(
+  soup: SoupBuilder,
+  roofSoup: SoupBuilder,
+  shopSoup: SoupBuilder,
+  building: Building,
+): void {
   const ring = building.footprint;
   if (ring.length < 3) return;
 
@@ -371,6 +384,8 @@ function addBuilding(soup: SoupBuilder, roofSoup: SoupBuilder, building: Buildin
     for (let storey = 0; storey < storeys; storey++) {
       const bottom = storey === 0 ? BUILDING_BASE_M : (storey / storeys) * height;
       const top = ((storey + 1) / storeys) * height;
+      // The ground storey is a shopfront, not a wall.
+      const into = storey === 0 ? shopSoup : soup;
 
       // Each floor darkens at its sill and lifts towards its head, which is
       // what gives the facade its horizontal rhythm.
@@ -378,12 +393,12 @@ function addBuilding(soup: SoupBuilder, roofSoup: SoupBuilder, building: Buildin
       const head = contactShade(top);
 
       // prettier-ignore
-      soup.addShadedTriangle(
+      into.addShadedTriangle(
         a.x, bottom, a.z, c.x, bottom, c.z, c.x, top, c.z,
         nx, 0, nz, wr, wg, wb, sill, sill, head,
       );
       // prettier-ignore
-      soup.addShadedTriangle(
+      into.addShadedTriangle(
         a.x, bottom, a.z, c.x, top, c.z, a.x, top, a.z,
         nx, 0, nz, wr, wg, wb, sill, head, head,
       );
@@ -1084,7 +1099,8 @@ export function buildWaterGeometry(bodies: readonly WaterBody[]): GeometryBuffer
 export function buildTileGeometry(tile: TileData): TileGeometry {
   const buildings = new SoupBuilder();
   const roofs = new SoupBuilder();
-  for (const building of tile.buildings) addBuilding(buildings, roofs, building);
+  const shopfronts = new SoupBuilder();
+  for (const building of tile.buildings) addBuilding(buildings, roofs, shopfronts, building);
 
   const roads = new SoupBuilder();
   for (const road of tile.roads) {
@@ -1098,6 +1114,7 @@ export function buildTileGeometry(tile: TileData): TileGeometry {
   return {
     buildings: buildings.build(),
     roofs: roofs.build(),
+    shopfronts: shopfronts.build(),
     roads: roads.build(),
     areas: areas.build(),
   };
