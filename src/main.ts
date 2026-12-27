@@ -168,8 +168,8 @@ async function boot(): Promise<void> {
   void Promise.all([
     loadModels(PEOPLE_MODELS),
     loadModel(VehicleModel.Rickshaw),
-    loadModel(VehicleModel.Rider),
-  ]).then(([people, rickshawModel, riderModel]) => {
+    loadModel(VehicleModel.Bike),
+  ]).then(([people, rickshawModel, bikeModel]) => {
     // One crowd per character, each covering the single person kind whose
     // index it occupies, so a placement always gets the same face.
     people.forEach((person, index) => {
@@ -177,7 +177,9 @@ async function boot(): Promise<void> {
     });
     adopt(rickshawModel, [PropKind.Rickshaw]);
 
-    if (riderModel !== undefined) rider.useModel(riderModel);
+    // The player rides the authored bicycle with one of the same characters
+    // the pavements use sat on it, rather than a model of its own.
+    if (bikeModel !== undefined) rider.useModels(bikeModel, people[0]);
     if (authored.size > 0) streamer.setAuthoredKinds(authored);
   });
 

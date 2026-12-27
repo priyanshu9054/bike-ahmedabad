@@ -9,6 +9,7 @@
 
 import {
   AnimationMixer,
+  Box3,
   BoxGeometry,
   CapsuleGeometry,
   CylinderGeometry,
@@ -24,6 +25,15 @@ import type { LoadedModel } from '@/world/models';
 import { type BikeState } from '@/bike/physics';
 
 const WHEEL_RADIUS_M = 0.34;
+
+/**
+ * Where a seated rider sits on the authored bicycle.
+ *
+ * Measured against that model rather than derived: its saddle is about a
+ * metre up and a little behind the bottom bracket.
+ */
+const SADDLE_HEIGHT_M = 0.62;
+const SADDLE_SETBACK_M = 0.16;
 
 /** Shared materials: one of each, reused by every part. */
 const MATERIALS = {
@@ -121,28 +131,48 @@ export class Rider {
    * @param dt Seconds since the last frame, used to roll the wheels.
    */
   /**
-   * Replace the primitive bike and rider with an authored model.
+   * Replace the primitive bike and rider with authored models.
    *
-   * The model is expected to face +Z, so it is turned to match the bike,
-   * which travels down -Z at a heading of zero. Its clips play on a loop.
-   * Nothing else about the rig changes: position, lean and heading are still
-   * driven by the physics, so handling is untouched by the swap.
+   * Two models rather than one: a bicycle, and a person sat on it. The bike
+   * is a CC0 scan-quality mesh with no rider, and the people are the same
+   * rigged characters the pavements use, so the pair is assembled here.
+   *
+   * Both are expected to face +Z and are turned to match the bike, which
+   * travels down -Z at a heading of zero. The bike is also lifted so its
+   * tyres meet the road: its origin is at the centre of its bounding box,
+   * not on the ground.
    */
-  useModel(model: LoadedModel): void {
-    const root = model.scene;
-    root.rotation.y = Math.PI;
-    root.traverse((node: Object3D) => {
+  useModels(bike: LoadedModel, person?: LoadedModel): void {
+    const frame = bike.scene;
+    frame.rotation.y = Math.PI;
+
+    const bounds = new Box3().setFromObject(frame);
+    frame.position.y -= bounds.min.y;
+
+    frame.traverse((node: Object3D) => {
       node.castShadow = true;
     });
 
     this.primitives.visible = false;
-    this.lean.add(root);
-    this.modelRoot = root;
+    this.lean.add(frame);
+    this.modelRoot = frame;
 
-    const clip = model.animations[0];
+    if (person === undefined) return;
+
+    // Sit the rider on the saddle. The clip is whichever the model offers
+    // for sitting; a walk cycle up here would be worse than a static pose.
+    const seated = person.scene;
+    seated.rotation.y = Math.PI;
+    seated.position.set(0, SADDLE_HEIGHT_M, SADDLE_SETBACK_M);
+    seated.traverse((node: Object3D) => {
+      node.castShadow = true;
+    });
+    this.lean.add(seated);
+
+    const clip = person.animations.find((entry) => entry.name.toLowerCase() === 'sentar');
     if (clip === undefined) return;
 
-    this.mixer = new AnimationMixer(root);
+    this.mixer = new AnimationMixer(seated);
     this.mixer.clipAction(clip).play();
   }
 

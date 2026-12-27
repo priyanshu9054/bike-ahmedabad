@@ -49,7 +49,8 @@ export const PEOPLE_MODELS: readonly string[] = [
 export const VehicleModel = {
   Rickshaw: 'rickshaw',
   Car: 'car',
-  Rider: 'rider',
+  /** The player's bicycle. A rider is seated on it separately. */
+  Bike: 'bike',
 } as const;
 
 /**

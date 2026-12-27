@@ -465,9 +465,12 @@ def build_rider() -> None:
 
 
 def main() -> None:
+    # The rider is no longer built here: the player now rides a CC0 scanned
+    # bicycle with one of the CC0 characters seated on it, which is a better
+    # model than this script could produce. `build_rider` is kept as the
+    # fallback if that asset ever goes missing.
     build_pedestrian()
     build_rickshaw()
-    build_rider()
 
 
 if __name__ == "__main__":

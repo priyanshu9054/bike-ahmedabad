@@ -8,7 +8,6 @@ Everything the game loads, where it came from, and under what terms.
 | -------------- | -------------------------------- |
 | `props.glb`    | `scripts/models/build-props.py`  |
 | `rickshaw.glb` | `scripts/models/build-actors.py` |
-| `rider.glb`    | `scripts/models/build-actors.py` |
 
 These are produced headlessly by Blender from the scripts in
 `scripts/models/`. Rerun either script to rebuild its outputs. They carry no
@@ -18,6 +17,7 @@ third-party rights.
 
 | Files          | Source                                                                                                        | Licence                           |
 | -------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `bike.glb`     | [mint.gg City Commuter Bicycle](https://mint.gg/free-3d-models/city-commuter-bicycle) — 19,042 triangles, PBR | CC0 1.0                           |
 | `people/*.glb` | [kayquer/low-poly-characters-rigged-animated](https://github.com/kayquer/low-poly-characters-rigged-animated) | CC0 1.0 Universal (public domain) |
 
 The foliage atlas at `public/textures/foliage.png` is composited by
@@ -45,11 +45,18 @@ the city look flat.
 
 ## Known gap: hero assets are still primitives
 
-`rider.glb`, `rickshaw.glb`, `car_0-2` and `tree_0-1` are generated from
-Blender primitives, which the current brief rules out for hero assets. They
-are placeholders in that sense and are flagged here rather than passed off
-as finished: replacing them needs sourced CC0 models, and a CC0
-auto-rickshaw in particular may not exist.
+`rickshaw.glb`, `car_0-2` and `tree_0-1` are still generated from Blender
+primitives, which the brief rules out for hero assets. They are placeholders
+and are flagged here rather than passed off as finished.
+
+The player's bicycle is no longer among them: it is a CC0 scan-quality model
+with a CC0 character seated on it. What remains unsolved is the
+auto-rickshaw, for which no CC0 model appears to exist, and the cars.
+
+Trees are a deliberate exception. Poly Haven's CC0 trees are 45-65 MB each
+even at 1K — unusable in a browser that also streams a city — so the canopy
+stays alpha-cut cards built from a CC0 leaf scan, which is the technique the
+reference uses too.
 
 ## Why not Unreal, MetaHuman or a scanned human
 
