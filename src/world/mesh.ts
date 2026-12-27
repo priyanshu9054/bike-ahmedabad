@@ -11,6 +11,7 @@ import {
   AREA_COLOURS,
   AreaKind,
   BUILDING_COLOURS,
+  CAR_KINDS,
   PERSON_KIND_COUNT,
   PropKind,
   ROAD_COLOURS,
@@ -759,6 +760,12 @@ const MAX_PEOPLE_ROAD_WIDTH_M = 18;
 /** Metres of pavement between street trees. */
 const STREET_TREE_SPACING_M = 17;
 
+/** Metres of kerb between parked cars, before the dice. */
+const CAR_SPACING_M = 9.5;
+
+/** Streets below this are too narrow to park on without blocking them. */
+const MIN_CAR_ROAD_WIDTH_M = 9;
+
 /** Metres of road between parked rickshaws, before the dice. */
 const RICKSHAW_SPACING_M = 47;
 
@@ -993,6 +1000,66 @@ function placeRoadRickshaws(out: PlacementList, road: Road): void {
   }
 }
 
+/**
+ * Park cars nose-to-tail along the kerb.
+ *
+ * Only on streets wide enough that a parked row still leaves a lane: on
+ * anything narrower a line of cars would wall the street off, and the rider
+ * collides with nothing here, so it would look wrong rather than feel it.
+ */
+function placeParkedCars(out: PlacementList, road: Road): void {
+  if (road.width < MIN_CAR_ROAD_WIDTH_M) return;
+  if (road.kind === RoadKind.Footway || road.kind === RoadKind.Cycleway) return;
+
+  const line = road.centreline;
+  if (line.length < 2) return;
+
+  const offset = road.width / 2 - 1.15;
+
+  let travelled = 0;
+  let nextAt = CAR_SPACING_M * hash(line[0]?.x ?? 0, line[0]?.z ?? 0, 31);
+
+  for (let i = 0; i + 1 < line.length; i++) {
+    const a = line[i];
+    const b = line[i + 1];
+    if (a === undefined || b === undefined) continue;
+
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    if (length < 1e-3) continue;
+
+    const dirX = (b.x - a.x) / length;
+    const dirZ = (b.z - a.z) / length;
+    const along = Math.atan2(dirX, -dirZ);
+
+    while (nextAt < travelled + length) {
+      const at = nextAt - travelled;
+      const x = a.x + dirX * at;
+      const z = a.z + dirZ * at;
+
+      for (const side of [1, -1]) {
+        // Gaps for junctions, driveways and the space nobody parked in.
+        if (hash(x, z, side === 1 ? 32 : 33) > 0.55) continue;
+
+        const which = CAR_KINDS[Math.floor(hash(x, side, 34) * CAR_KINDS.length)];
+        if (which === undefined) continue;
+
+        out.add(
+          which,
+          x + dirZ * offset * side,
+          z - dirX * offset * side,
+          // Facing with the traffic on their own side, give or take a nudge.
+          along + (side === 1 ? 0 : Math.PI) + (hash(x, side, 35) - 0.5) * 0.08,
+          1,
+        );
+      }
+
+      nextAt += CAR_SPACING_M;
+    }
+
+    travelled += length;
+  }
+}
+
 /** Everything a tile wants standing on it, as flat placement records. */
 export function buildTileProps(tile: TileData): Float32Array {
   const out = new PlacementList();
@@ -1001,6 +1068,7 @@ export function buildTileProps(tile: TileData): Float32Array {
     placeRoadPeople(out, road);
     placeRoadRickshaws(out, road);
     placeStreetTrees(out, road);
+    placeParkedCars(out, road);
   }
   return out.build();
 }

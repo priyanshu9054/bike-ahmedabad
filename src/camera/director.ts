@@ -13,6 +13,9 @@ import { headingVector, type BikeState } from '@/bike/physics';
 
 export type CameraPhase = 'approach' | 'riding';
 
+/** Chase from behind, or through the rider's own eyes. */
+export type CameraView = 'chase' | 'first-person';
+
 /** Seconds the opening descent lasts. */
 const APPROACH_SECONDS = 9;
 
@@ -26,6 +29,22 @@ const CHASE = {
   response: 4.5,
 } as const;
 
+/**
+ * The first-person rig: eye height, and how far forward of the saddle.
+ *
+ * The rider's own mesh is hidden in this view. It is one merged model, so
+ * there is no way to keep the handlebars while dropping the head — and a
+ * camera inside someone's skull sees the back of their face.
+ */
+const EYES = {
+  height: 1.52,
+  ahead: 0.35,
+  lookAhead: 14,
+  lookHeight: 1.3,
+  /** Snappier than the chase rig: a head does not trail its body. */
+  response: 11,
+} as const;
+
 /** Where the descent begins, relative to the spawn point. */
 const APPROACH_START = { east: -420, north: -900, height: 780 } as const;
 
@@ -37,6 +56,7 @@ function easeInOut(t: number): number {
 export class CameraDirector {
   private elapsed = 0;
   private phase: CameraPhase = 'approach';
+  private view: CameraView = 'chase';
 
   private readonly start: Vector3;
   /** What the opening shot frames before it settles onto the rider. */
@@ -71,6 +91,16 @@ export class CameraDirector {
     return Math.min(1, this.elapsed / APPROACH_SECONDS);
   }
 
+  currentView(): CameraView {
+    return this.view;
+  }
+
+  /** Swap between the chase rig and the rider's eyes. */
+  toggleView(): CameraView {
+    this.view = this.view === 'chase' ? 'first-person' : 'chase';
+    return this.view;
+  }
+
   /** Cut the descent short, for a rider who would rather just go. */
   skipApproach(): void {
     this.elapsed = APPROACH_SECONDS;
@@ -96,7 +126,8 @@ export class CameraDirector {
       this.target.copy(this.desiredTarget);
     } else {
       // Exponential smoothing, frame-rate independent.
-      const blend = 1 - Math.exp(-CHASE.response * dt);
+      const response = this.view === 'first-person' ? EYES.response : CHASE.response;
+      const blend = 1 - Math.exp(-response * dt);
       this.position.lerp(this.desiredPosition, blend);
       this.target.lerp(this.desiredTarget, blend);
     }
@@ -111,6 +142,20 @@ export class CameraDirector {
 
   private computeChase(bike: BikeState): void {
     const forward = headingVector(bike.heading);
+
+    if (this.view === 'first-person') {
+      this.desiredPosition.set(
+        bike.x + forward.x * EYES.ahead,
+        EYES.height,
+        bike.z + forward.z * EYES.ahead,
+      );
+      this.desiredTarget.set(
+        bike.x + forward.x * EYES.lookAhead,
+        EYES.lookHeight,
+        bike.z + forward.z * EYES.lookAhead,
+      );
+      return;
+    }
 
     this.desiredPosition.set(
       bike.x - forward.x * CHASE.behind,

@@ -118,12 +118,18 @@ export const PropKind = {
   Rickshaw: 8,
   TreeSmall: 9,
   TreeLarge: 10,
+  Car0: 11,
+  Car1: 12,
+  Car2: 13,
 } as const;
 
 export type PropKind = (typeof PropKind)[keyof typeof PropKind];
 
 /** How many of the kinds above are people. */
 export const PERSON_KIND_COUNT = 8;
+
+/** The car kinds, as a contiguous run. */
+export const CAR_KINDS = [11, 12, 13] as const;
 
 /**
  * Object names in `props.glb`, indexed by {@link PropKind}.
@@ -144,6 +150,9 @@ export const PROP_MODEL_NAMES: readonly string[] = [
   'rickshaw',
   'tree_0',
   'tree_1',
+  'car_0',
+  'car_1',
+  'car_2',
 ];
 
 export const PROP_KIND_COUNT = PROP_MODEL_NAMES.length;

@@ -9,11 +9,12 @@ in.
 
 ## Controls
 
-| Key       | Action |
-| --------- | ------ |
-| `W` / `↑` | pedal  |
-| `S` / `↓` | brake  |
-| `A` / `D` | steer  |
+| Key       | Action                                             |
+| --------- | -------------------------------------------------- |
+| `W` / `↑` | pedal                                              |
+| `S` / `↓` | brake                                              |
+| `A` / `D` | steer                                              |
+| `V`       | swap between the chase camera and the rider's eyes |
 
 On a phone: hold the right half of the screen to pedal, the left half to steer.
 

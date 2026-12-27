@@ -251,6 +251,62 @@ def foliage_material():
     return material
 
 
+CAR_PAINTS = [0x8d9299, 0x9c3a2e, 0x2f4257, 0xcfd2d4, 0x3b4a3c]
+
+
+def build_car(index: int):
+    """A small hatchback, the shape that actually lines these streets.
+
+    Built nose-to-tail along +y so a placement's rotation points it down the
+    kerb it is parked at, the same convention the rickshaw uses.
+    """
+    paint = unpack(CAR_PAINTS[index % len(CAR_PAINTS)])
+    glass = (0.22, 0.26, 0.3, 1.0)
+    tyre = (0.07, 0.07, 0.08, 1.0)
+    lamp = (0.85, 0.82, 0.7, 1.0)
+
+    parts = [
+        # Lower body, with the wheel arches implied by its width.
+        box("car_body", (1.68, 4.02, 0.62), (0, 0, 0.66), paint),
+        box("car_sill", (1.74, 3.5, 0.26), (0, 0, 0.42), paint),
+        # Cabin, set in from the body so the shoulder line reads.
+        box("car_cabin", (1.5, 2.1, 0.56), (0, 0.12, 1.24), paint),
+        box("car_glass_side_l", (1.53, 1.86, 0.4), (0, 0.14, 1.26), glass),
+        box("car_windscreen", (1.38, 0.1, 0.5), (0, -0.92, 1.2), glass),
+        box("car_rear_glass", (1.34, 0.1, 0.44), (0, 1.16, 1.24), glass),
+        # Bonnet and boot.
+        box("car_bonnet", (1.6, 1.0, 0.1), (0, -1.46, 0.95), paint),
+        box("car_boot", (1.58, 0.8, 0.1), (0, 1.58, 0.98), paint),
+        # Lamps and bumpers.
+        box("car_lamp_l", (0.34, 0.1, 0.16), (-0.6, -2.0, 0.82), lamp),
+        box("car_lamp_r", (0.34, 0.1, 0.16), (0.6, -2.0, 0.82), lamp),
+        box("car_tail_l", (0.3, 0.1, 0.2), (-0.62, 2.0, 0.92), (0.6, 0.12, 0.1, 1.0)),
+        box("car_tail_r", (0.3, 0.1, 0.2), (0.62, 2.0, 0.92), (0.6, 0.12, 0.1, 1.0)),
+        box("car_bumper_f", (1.66, 0.18, 0.3), (0, -2.0, 0.52), (0.2, 0.2, 0.22, 1.0)),
+        box("car_bumper_r", (1.66, 0.18, 0.3), (0, 2.0, 0.54), (0.2, 0.2, 0.22, 1.0)),
+    ]
+
+    for side, x in (("l", -0.84), ("r", 0.84)):
+        for end, y in (("f", -1.26), ("r", 1.32)):
+            parts.append(
+                cylinder(
+                    f"car_wheel_{side}{end}", 0.31, 0.2, (x, y, 0.31), tyre,
+                    (0, math.radians(90), 0), vertices=14,
+                )
+            )
+
+    return join(f"car_{index}", parts)
+
+
+def unpack(hexcolour: int):
+    return (
+        ((hexcolour >> 16) & 0xFF) / 255,
+        ((hexcolour >> 8) & 0xFF) / 255,
+        (hexcolour & 0xFF) / 255,
+        1.0,
+    )
+
+
 def build_tree(index: int):
     """A trunk, a few boughs, and a canopy of foliage cards.
 
@@ -329,6 +385,8 @@ def main() -> None:
     for index in range(len(OUTFITS)):
         build_person(index)
     build_rickshaw()
+    for index in range(3):
+        build_car(index)
     for index in range(2):
         build_tree(index)
 

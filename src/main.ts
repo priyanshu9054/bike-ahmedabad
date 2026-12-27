@@ -217,10 +217,24 @@ async function boot(): Promise<void> {
     },
   });
 
+  /**
+   * V swaps the chase rig for the rider's eyes.
+   *
+   * Handled here rather than in `Controls`, which exists to turn keys into a
+   * throttle and a steering angle; a view toggle is neither.
+   */
+  const onViewKey = (event: KeyboardEvent): void => {
+    if (event.code !== 'KeyV' || event.repeat) return;
+    event.preventDefault();
+    rider.object.visible = director.toggleView() === 'chase';
+  };
+  window.addEventListener('keydown', onViewKey);
+
   loop.start();
 
   // Release GPU and worker resources if the page is torn down (dev hot reload).
   window.addEventListener('pagehide', () => {
+    window.removeEventListener('keydown', onViewKey);
     loop.stop();
     streamer.dispose();
     controls.dispose();
