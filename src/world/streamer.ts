@@ -26,7 +26,7 @@ import { TILE_SIZE_M } from '@/config/city';
 import type { GroundPoint } from '@/world/geo';
 import type { GeometryBuffers } from '@/world/mesh';
 import { facadeSurface, groundSurface, roadSurface, roofSurface } from '@/world/textures';
-import { PLACEMENT_STRIDE, PROP_KIND_COUNT } from '@/world/features';
+import { PLACEMENT_STRIDE, PROP_KIND_COUNT, PropKind } from '@/world/features';
 import type { PropModel } from '@/world/props';
 import type { ActorPlacement } from '@/world/crowd';
 import {
@@ -45,6 +45,27 @@ export const LOAD_RADIUS_M = 1_100;
 /** Tiles are kept a little past the load radius so edge wobble does not thrash. */
 export const KEEP_RADIUS_M = LOAD_RADIUS_M + 400;
 
+/**
+ * How far out vehicles are drawn.
+ *
+ * Authored vehicles are 2,000 triangles each against 20 or so for a person's
+ * stand-in, and there are nearly eleven thousand parked inside the streaming
+ * radius. Drawn everywhere that is 21 million triangles, against roughly
+ * 270,000 for every building, road and pavement in range put together. A
+ * parked car half a kilometre away is a few pixels; beyond this radius they
+ * simply are not built.
+ */
+export const VEHICLE_RADIUS_M = 220;
+
+/** Prop kinds subject to that radius. */
+const VEHICLE_KINDS: ReadonlySet<number> = new Set([
+  PropKind.Rickshaw,
+  PropKind.Car0,
+  PropKind.Car1,
+  PropKind.Car2,
+  PropKind.Van,
+]);
+
 /** Workers in flight at once. More than this just queues behind the network. */
 const MAX_WORKERS = 4;
 
@@ -57,6 +78,8 @@ interface LoadedTile {
   readonly props: readonly InstancedMesh[];
   /** The raw placements, kept so authored actors can be spawned from them. */
   readonly placements: Float32Array;
+  /** Whether this tile was close enough to have had its vehicles built. */
+  readonly vehiclesBuilt: boolean;
   /** Footprint bounds, four floats per building. */
   readonly obstacles: Float32Array;
 }
@@ -150,6 +173,9 @@ export class CityStreamer {
 
   private disposed = false;
 
+  /** Last known rider position, for deciding which tiles get vehicles. */
+  private centre: GroundPoint = { x: 0, z: 0 };
+
   /**
    * @param root Node the tile meshes are parented to.
    * @param knownTiles Keys present in the manifest. Tiles outside it are empty
@@ -178,8 +204,26 @@ export class CityStreamer {
   update(centre: GroundPoint): void {
     if (this.disposed) return;
 
+    this.centre = centre;
+
     const wanted = tilesWithin(centre, LOAD_RADIUS_M);
     const wantedKeys = new Set(wanted.map(tileKey));
+
+    // Build or drop a tile's vehicles as the rider crosses the radius.
+    for (const [key, tile] of this.loaded) {
+      const parts = key.split('_');
+      const id = { tx: Number(parts[0]), tz: Number(parts[1]) };
+      const near = this.distanceToTile(id, centre) <= VEHICLE_RADIUS_M;
+      if (near === tile.vehiclesBuilt) continue;
+
+      for (const mesh of tile.props) {
+        this.root.remove(mesh);
+        mesh.dispose();
+      }
+      const props = this.instanceProps(tile.placements, near);
+      for (const mesh of props) this.root.add(mesh);
+      this.loaded.set(key, { ...tile, props, vehiclesBuilt: near });
+    }
 
     for (const id of wanted) {
       const key = tileKey(id);
@@ -229,7 +273,7 @@ export class CityStreamer {
     for (const [key, placements] of this.pendingProps) {
       const tile = this.loaded.get(key);
       if (tile === undefined) continue;
-      const props = this.instanceProps(placements);
+      const props = this.instanceProps(placements, tile.vehiclesBuilt);
       for (const mesh of props) this.root.add(mesh);
       this.loaded.set(key, { ...tile, props });
     }
@@ -243,7 +287,7 @@ export class CityStreamer {
    * come and go constantly, and rebuilding a shared pool on every load costs
    * more than the handful of extra draw calls this spends.
    */
-  private instanceProps(placements: Float32Array): InstancedMesh[] {
+  private instanceProps(placements: Float32Array, withVehicles: boolean): InstancedMesh[] {
     if (this.propModels.length === 0 || placements.length === 0) return [];
 
     const counts = new Array<number>(PROP_KIND_COUNT).fill(0);
@@ -259,6 +303,7 @@ export class CityStreamer {
       const count = counts[kind] ?? 0;
       const model = this.propModels[kind];
       if (count === 0 || model === undefined || this.authoredKinds.has(kind)) continue;
+      if (!withVehicles && VEHICLE_KINDS.has(kind)) continue;
 
       const mesh = new InstancedMesh(model.geometry, model.material, count);
       mesh.castShadow = true;
@@ -311,7 +356,7 @@ export class CityStreamer {
         this.root.remove(mesh);
         mesh.dispose();
       }
-      const props = this.instanceProps(tile.placements);
+      const props = this.instanceProps(tile.placements, tile.vehiclesBuilt);
       for (const mesh of props) this.root.add(mesh);
       this.loaded.set(key, { ...tile, props });
     }
@@ -434,7 +479,8 @@ export class CityStreamer {
         if (mesh !== undefined) this.root.add(mesh);
       }
 
-      const props = this.instanceProps(response.props);
+      const near = this.distanceToTile(response.id, this.centre) <= VEHICLE_RADIUS_M;
+      const props = this.instanceProps(response.props, near);
       for (const mesh of props) this.root.add(mesh);
 
       if (props.length === 0 && response.props.length > 0) {
@@ -449,6 +495,7 @@ export class CityStreamer {
         areas,
         props,
         placements: response.props,
+        vehiclesBuilt: near,
         obstacles: response.obstacles,
       });
     }

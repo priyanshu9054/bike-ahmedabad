@@ -15,10 +15,11 @@ third-party rights.
 
 ## Third party
 
-| Files          | Source                                                                                                        | Licence                           |
-| -------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `bike.glb`     | [mint.gg City Commuter Bicycle](https://mint.gg/free-3d-models/city-commuter-bicycle) — 19,042 triangles, PBR | CC0 1.0                           |
-| `people/*.glb` | [kayquer/low-poly-characters-rigged-animated](https://github.com/kayquer/low-poly-characters-rigged-animated) | CC0 1.0 Universal (public domain) |
+| Files            | Source                                                                                                                                                  | Licence                           |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `bike.glb`       | [mint.gg City Commuter Bicycle](https://mint.gg/free-3d-models/city-commuter-bicycle) — 19,042 triangles, PBR                                           | CC0 1.0                           |
+| `vehicles/*.glb` | [mint.gg](https://mint.gg/free-3d-models/collection/cars) — Indian auto-rickshaw, teal city car, beige hatchback, blue electric hatchback, delivery van | CC0 1.0                           |
+| `people/*.glb`   | [kayquer/low-poly-characters-rigged-animated](https://github.com/kayquer/low-poly-characters-rigged-animated)                                           | CC0 1.0 Universal (public domain) |
 
 The foliage atlas at `public/textures/foliage.png` is composited by
 `scripts/models/build-foliage.py` from [ambientCG LeafSet024](https://ambientcg.com/view?id=LeafSet024),
@@ -49,9 +50,17 @@ the city look flat.
 primitives, which the brief rules out for hero assets. They are placeholders
 and are flagged here rather than passed off as finished.
 
-The player's bicycle is no longer among them: it is a CC0 scan-quality model
-with a CC0 character seated on it. What remains unsolved is the
-auto-rickshaw, for which no CC0 model appears to exist, and the cars.
+The bicycle, the auto-rickshaw and the cars are all sourced CC0 models now.
+I was wrong that no CC0 auto-rickshaw existed — mint.gg has several, and an
+Indian one at that.
+
+Every vehicle is decimated from about 19,500 triangles to 2,000 by
+`scripts/models/decimate-vehicles.py`, and only drawn within 220 m. Both are
+necessary, not tidying: there are 10,798 parked vehicles inside the
+streaming radius, so at their download weight the street would have cost
+210 million triangles against roughly 270,000 for every building, road and
+pavement in range put together. Textures are untouched, which is where a
+parked car's detail actually lives.
 
 Trees are a deliberate exception. Poly Haven's CC0 trees are 45-65 MB each
 even at 1K — unusable in a browser that also streams a city — so the canopy

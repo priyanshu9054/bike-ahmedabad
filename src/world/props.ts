@@ -12,6 +12,7 @@
  */
 
 import {
+  Box3,
   DoubleSide,
   MeshStandardMaterial,
   type BufferGeometry,
@@ -20,9 +21,26 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-import { PROP_MODEL_NAMES } from '@/world/features';
+import { PropKind, PROP_MODEL_NAMES } from '@/world/features';
 
 export const PROPS_PATH = 'models/props.glb';
+
+/**
+ * Authored vehicles, and how long each really is.
+ *
+ * These arrive normalised to a unit bounding box — every one of them is
+ * exactly 1.9 units nose to tail, whether it is a city car or a van — so a
+ * real length has to be supplied or the whole street comes out the same
+ * size. They are also centred on their own middle rather than standing on
+ * the ground, so each is measured and dropped onto its wheels.
+ */
+const VEHICLES: readonly { kind: number; file: string; lengthM: number }[] = [
+  { kind: PropKind.Rickshaw, file: 'indian-auto-rickshaw', lengthM: 2.6 },
+  { kind: PropKind.Car0, file: 'teal-city-car', lengthM: 3.6 },
+  { kind: PropKind.Car1, file: 'beige-hatchback-car', lengthM: 4.2 },
+  { kind: PropKind.Car2, file: 'blue-electric-hatchback', lengthM: 4.1 },
+  { kind: PropKind.Van, file: 'delivery-van', lengthM: 5.4 },
+];
 
 /**
  * Load the prop geometries, indexed by kind.
@@ -45,6 +63,45 @@ export interface PropModel {
  * than blended — a canopy sorted per fragment flickers as the rider moves —
  * and drawn double-sided, since a card seen from behind is still a leaf.
  */
+/**
+ * Pull one authored vehicle into the instanced prop system.
+ *
+ * Scaled to its real length, grounded on its wheels, and flattened into a
+ * single geometry with the node transform baked in, because instancing
+ * composes its own matrix and never reads the node.
+ */
+async function loadVehicle(
+  loader: GLTFLoader,
+  entry: (typeof VEHICLES)[number],
+): Promise<PropModel | undefined> {
+  const gltf = await loader.loadAsync(`models/vehicles/${entry.file}.glb`);
+  gltf.scene.updateMatrixWorld(true);
+
+  let found: Mesh | undefined;
+  gltf.scene.traverse((node: Object3D) => {
+    const mesh = node as Mesh;
+    if (found === undefined && mesh.isMesh === true) found = mesh;
+  });
+  if (found === undefined) return undefined;
+
+  const geometry = found.geometry.clone();
+  geometry.applyMatrix4(found.matrixWorld);
+
+  const bounds = new Box3().setFromBufferAttribute(geometry.getAttribute('position') as never);
+  const length = bounds.max.z - bounds.min.z;
+  const scale = length > 0 ? entry.lengthM / length : 1;
+
+  geometry.scale(scale, scale, scale);
+  geometry.translate(0, -bounds.min.y * scale, 0);
+  geometry.computeBoundingSphere();
+
+  const source = Array.isArray(found.material) ? found.material[0] : found.material;
+  const material = (source as MeshStandardMaterial).clone();
+  material.vertexColors = false;
+
+  return { geometry, material };
+}
+
 export async function loadPropModels(
   path: string = PROPS_PATH,
 ): Promise<readonly (PropModel | undefined)[]> {
@@ -87,5 +144,24 @@ export async function loadPropModels(
     byName.set(node.name, { geometry, material });
   });
 
-  return PROP_MODEL_NAMES.map((name) => byName.get(name));
+  const models = PROP_MODEL_NAMES.map((name) => byName.get(name));
+
+  // Authored vehicles replace their primitive stand-ins. A failure here
+  // leaves the stand-in in place rather than emptying the street.
+  const vehicles = await Promise.all(
+    VEHICLES.map((entry) =>
+      loadVehicle(loader, entry).catch((error: unknown) => {
+        console.warn(`vehicle ${entry.file} unavailable:`, error);
+        return undefined;
+      }),
+    ),
+  );
+
+  vehicles.forEach((vehicle, index) => {
+    const entry = VEHICLES[index];
+    if (vehicle === undefined || entry === undefined) return;
+    models[entry.kind] = vehicle;
+  });
+
+  return models;
 }

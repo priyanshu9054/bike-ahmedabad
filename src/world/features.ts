@@ -121,6 +121,7 @@ export const PropKind = {
   Car0: 11,
   Car1: 12,
   Car2: 13,
+  Van: 14,
 } as const;
 
 export type PropKind = (typeof PropKind)[keyof typeof PropKind];
@@ -129,7 +130,7 @@ export type PropKind = (typeof PropKind)[keyof typeof PropKind];
 export const PERSON_KIND_COUNT = 8;
 
 /** The car kinds, as a contiguous run. */
-export const CAR_KINDS = [11, 12, 13] as const;
+export const CAR_KINDS = [11, 12, 13, 14] as const;
 
 /**
  * Object names in `props.glb`, indexed by {@link PropKind}.
@@ -153,6 +154,9 @@ export const PROP_MODEL_NAMES: readonly string[] = [
   'car_0',
   'car_1',
   'car_2',
+  // No primitive stand-in for the van: it only ever appears as an authored
+  // model, and an empty name simply yields no instance.
+  '',
 ];
 
 export const PROP_KIND_COUNT = PROP_MODEL_NAMES.length;

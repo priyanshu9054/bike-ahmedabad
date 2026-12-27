@@ -25,7 +25,6 @@ import { buildWaterGeometry } from '@/world/mesh';
 import { CityStreamer } from '@/world/streamer';
 import { Crowd } from '@/world/crowd';
 import type { LoadedModel } from '@/world/models';
-import { PropKind } from '@/world/features';
 import { loadModel, loadModels, PEOPLE_MODELS, VehicleModel } from '@/world/models';
 import { loadPropModels } from '@/world/props';
 import { loadWater } from '@/world/water';
@@ -165,23 +164,24 @@ async function boot(): Promise<void> {
     for (const kind of kinds) authored.add(kind);
   };
 
-  void Promise.all([
-    loadModels(PEOPLE_MODELS),
-    loadModel(VehicleModel.Rickshaw),
-    loadModel(VehicleModel.Bike),
-  ]).then(([people, rickshawModel, bikeModel]) => {
-    // One crowd per character, each covering the single person kind whose
-    // index it occupies, so a placement always gets the same face.
-    people.forEach((person, index) => {
-      adopt(person, [index]);
-    });
-    adopt(rickshawModel, [PropKind.Rickshaw]);
+  void Promise.all([loadModels(PEOPLE_MODELS), loadModel(VehicleModel.Bike)]).then(
+    ([people, bikeModel]) => {
+      // One crowd per character, each covering the single person kind whose
+      // index it occupies, so a placement always gets the same face.
+      people.forEach((person, index) => {
+        adopt(person, [index]);
+      });
 
-    // The player rides the authored bicycle with one of the same characters
-    // the pavements use sat on it, rather than a model of its own.
-    if (bikeModel !== undefined) rider.useModels(bikeModel, people[0]);
-    if (authored.size > 0) streamer.setAuthoredKinds(authored);
-  });
+      // Parked vehicles are not crowd actors: they never move and there are
+      // far more of them than the animated budget allows, so they stay in
+      // the instanced path and are swapped for authored models there.
+      //
+      // The player rides the authored bicycle with one of the same
+      // characters the pavements use sat on it.
+      if (bikeModel !== undefined) rider.useModels(bikeModel, people[0]);
+      if (authored.size > 0) streamer.setAuthoredKinds(authored);
+    },
+  );
 
   const loop = new GameLoop({
     update: (dt) => {
