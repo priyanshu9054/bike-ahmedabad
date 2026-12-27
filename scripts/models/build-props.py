@@ -308,63 +308,126 @@ def unpack(hexcolour: int):
 
 
 def build_tree(index: int):
-    """A trunk, a few boughs, and a canopy of foliage cards.
+    """A branching tree: trunk, boughs, twigs, and leaf cards on the tips.
 
-    The canopy used to be three overlapping spheres, which is an opaque blob:
-    a real one is mostly holes, and the light coming through it is most of
-    what makes a street feel like a street. Cards scattered over a shell are
-    how games have always solved this, and how the reference solves it.
+    The canopy used to be cards scattered over an ellipsoid shell, which from
+    underneath is a dome of floating leaves with nothing holding them up. A
+    real canopy is held together by its structure, and a rider on a street
+    spends most of the time looking up into exactly that.
+
+    So the branches are grown recursively and the cards hang off the ends of
+    them. Occlusion is baked into vertex colour as it goes: deep inside the
+    crown is dark, the outer tips catch the light. That shading is free at
+    run time and is most of what gives a canopy depth.
     """
-    clear_trunk = 3.0 + index * 0.5
-    spread = 2.3 + index * 0.55
-    crown = clear_trunk + spread * 0.75
-
-    parts = [
-        cylinder("tree_trunk", 0.15 + index * 0.02, clear_trunk + 0.8,
-                 (0, 0, (clear_trunk + 0.8) / 2), TRUNK, vertices=7),
-    ]
-    for part in parts:
-        set_uvs(part, BARK_CELL, inset=0.06)
-
     rng = _tree_rng(index)
 
-    # A few boughs out of the top of the trunk, so the canopy has something
-    # to hang from where it meets the sky.
-    for bough in range(4):
-        angle = (bough / 4) * math.tau + rng() * 0.6
-        reach = spread * 0.5
-        limb = cylinder(
-            f"tree_bough_{bough}", 0.06, reach,
-            (math.cos(angle) * reach * 0.4, math.sin(angle) * reach * 0.4, clear_trunk + 0.5),
-            TRUNK,
-            (math.radians(52) * math.sin(angle), math.radians(-52) * math.cos(angle), 0),
-            vertices=5,
+    clear_trunk = 3.0 + index * 0.5
+    spread = 2.4 + index * 0.6
+    parts: list = []
+
+    def limb(start_at, end_at, radius_a, radius_b):
+        """One tapered length of timber between two points."""
+        axis = Vector(end_at) - Vector(start_at)
+        length = max(axis.length, 1e-4)
+        bpy.ops.mesh.primitive_cone_add(
+            radius1=radius_a,
+            radius2=radius_b,
+            depth=length,
+            vertices=6,
+            location=(Vector(start_at) + Vector(end_at)) / 2,
         )
-        set_uvs(limb, BARK_CELL, inset=0.06)
-        parts.append(limb)
+        obj = bpy.context.active_object
+        obj.rotation_euler = axis.to_track_quat("Z", "Y").to_euler()
+        bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+        set_uvs(obj, BARK_CELL, inset=0.06)
+        paint(obj, (1.0, 1.0, 1.0, 1.0))
+        parts.append(obj)
 
-    # Canopy cards over an ellipsoid shell, facing outwards.
-    for card in range(54):
-        theta = rng() * math.tau
-        height = rng()
-        radius = spread * (0.45 + 0.55 * math.sin(math.pi * (0.25 + height * 0.7)))
+    def grow(base, direction, length, radius, depth):
+        """Branch, then branch again, hanging leaves on the last generation."""
+        tip = (
+            base[0] + direction[0] * length,
+            base[1] + direction[1] * length,
+            base[2] + direction[2] * length,
+        )
+        limb(base, tip, radius, radius * 0.62)
 
-        x = math.cos(theta) * radius
-        y = math.sin(theta) * radius
-        z = crown + (height - 0.45) * spread * 1.15
+        if depth == 0:
+            # Leaves live on the tips, where a real canopy carries them.
+            for _ in range(3):
+                jitter = (
+                    tip[0] + (rng() - 0.5) * 0.7,
+                    tip[1] + (rng() - 0.5) * 0.7,
+                    tip[2] + (rng() - 0.5) * 0.5,
+                )
+                facing = (jitter[0], jitter[1], (jitter[2] - clear_trunk) * 0.5 + 0.4)
+                parts.append(
+                    leaf_card(
+                        f"tree_card_{len(parts)}",
+                        jitter,
+                        facing,
+                        0.95 + rng() * 0.75,
+                        SPRAY_CELLS[len(parts) % len(SPRAY_CELLS)],
+                    )
+                )
+            return
 
-        direction = (x + rng() - 0.5, y + rng() - 0.5, (z - crown) * 0.6 + 0.35)
-        parts.append(
-            leaf_card(
-                f"tree_card_{card}",
-                (x * 0.72, y * 0.72, z),
-                direction,
-                spread * (0.42 + rng() * 0.3),
-                SPRAY_CELLS[card % len(SPRAY_CELLS)],
+        for _ in range(3):
+            angle = rng() * math.tau
+            lean = 0.45 + rng() * 0.55
+            grow(
+                tip,
+                (
+                    direction[0] * 0.45 + math.cos(angle) * lean,
+                    direction[1] * 0.45 + math.sin(angle) * lean,
+                    direction[2] * 0.5 + 0.35,
+                ),
+                length * (0.56 + rng() * 0.2),
+                radius * 0.58,
+                depth - 1,
             )
+
+    # Trunk, then three boughs out of its head.
+    limb((0, 0, 0), (0, 0, clear_trunk), 0.17 + index * 0.02, 0.12)
+    for bough in range(3):
+        angle = (bough / 3) * math.tau + rng() * 0.5
+        grow(
+            (0, 0, clear_trunk),
+            (math.cos(angle) * 0.75, math.sin(angle) * 0.75, 0.9),
+            spread * 0.62,
+            0.1,
+            2,
         )
 
-    return join(f"tree_{index}", parts)
+    tree = join(f"tree_{index}", parts)
+    bake_canopy_occlusion(tree, clear_trunk, spread)
+    return tree
+
+
+def bake_canopy_occlusion(obj, clear_trunk: float, spread: float) -> None:
+    """Darken the inside of the crown, in vertex colour.
+
+    Cheap stand-in for the light a canopy does not let through. Depth is
+    measured from the crown's outer surface inwards, so tips stay bright and
+    the heart of the tree goes dark.
+    """
+    attribute = obj.data.color_attributes.get("Col")
+    if attribute is None:
+        return
+
+    centre = Vector((0, 0, clear_trunk + spread * 0.7))
+    reach = max(spread, 1e-4)
+
+    for polygon in obj.data.polygons:
+        for loop_index in polygon.loop_indices:
+            vertex = obj.data.vertices[obj.data.loops[loop_index].vertex_index]
+            distance = (Vector(vertex.co) - centre).length
+            # 0 at the heart of the crown, 1 at its surface.
+            openness = min(1.0, distance / reach)
+            shade = 0.42 + 0.58 * openness
+            element = attribute.data[loop_index]
+            element.color = (shade, shade, shade, 1.0)
 
 
 def _tree_rng(index: int):
