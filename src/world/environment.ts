@@ -11,19 +11,15 @@
  */
 
 import {
-  BackSide,
   EquirectangularReflectionMapping,
-  BufferAttribute,
-  Color,
   DirectionalLight,
   Fog,
   HemisphereLight,
   Mesh,
-  MeshBasicMaterial,
   MeshStandardMaterial,
   PMREMGenerator,
   PlaneGeometry,
-  SphereGeometry,
+  SRGBColorSpace,
   Texture,
   type Object3D,
   type Scene,
@@ -34,7 +30,6 @@ import { groundSurface } from '@/world/textures';
 
 /** Afternoon haze over the city; also the fog and sky-horizon colour. */
 const HAZE = 0xc9ccc8;
-const ZENITH = 0x6f9ec4;
 const GROUND = 0xa49682;
 
 /**
@@ -51,8 +46,14 @@ const GROUND_BOUNCE = 0xb8a890;
 const FOG_NEAR_M = 260;
 const FOG_FAR_M = 1_150;
 
-/** Radius of the ground plane that travels with the camera. */
-const GROUND_RADIUS_M = 4_000;
+/**
+ * Radius of the ground plane that travels with the camera.
+ *
+ * Only has to outrun the fog, which closes at 1,150 m. It used to reach four
+ * kilometres, which forced the far plane out with it for ground nobody could
+ * see through the haze.
+ */
+const GROUND_RADIUS_M = 1_500;
 
 /**
  * Half-width of the sun's shadow frustum, in metres.
@@ -68,19 +69,22 @@ const SHADOW_MAP_SIZE = 2048;
 const SUN_OFFSET = { east: -320, height: 520, south: 280 } as const;
 
 /**
- * An equirectangular sky, drawn on a canvas and pre-filtered for image-based
- * lighting.
+ * The sky, as a canvas gradient.
  *
- * Standard materials need something to reflect or they come out dead flat.
- * The dome itself cannot do that job — it is geometry, not an environment —
- * so the same gradient is painted into a small texture and handed to the
- * scene. A shaded wall picks up sky from above and warm ground bounce from
- * below, which is the difference between masonry and grey card.
+ * Used two ways: directly as the scene background, and pre-filtered as the
+ * environment that standard materials reflect. Both come from one painting,
+ * so the light in the scene always matches the sky behind it.
+ *
+ * It used to be a 6 km dome of geometry. That dome was the only thing in the
+ * world needing a far plane past about two kilometres, and that far plane
+ * was starving the depth buffer — which is what made ambient occlusion
+ * impossible. A background texture sits at infinity and costs no depth at
+ * all.
  */
-function skyEnvironment(renderer: WebGLRenderer): Texture {
+function skyTexture(): Texture {
   const element = document.createElement('canvas');
-  element.width = 16;
-  element.height = 64;
+  element.width = 8;
+  element.height = 256;
   const context = element.getContext('2d');
   if (context === null) throw new Error('2d canvas is unavailable');
 
@@ -92,65 +96,38 @@ function skyEnvironment(renderer: WebGLRenderer): Texture {
   context.fillStyle = gradient;
   context.fillRect(0, 0, element.width, element.height);
 
-  const source = new Texture(element);
-  source.mapping = EquirectangularReflectionMapping;
-  source.needsUpdate = true;
-
-  const pmrem = new PMREMGenerator(renderer);
-  const target = pmrem.fromEquirectangular(source);
-  pmrem.dispose();
-  source.dispose();
-  return target.texture;
+  const texture = new Texture(element);
+  texture.mapping = EquirectangularReflectionMapping;
+  texture.colorSpace = SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
 }
 
-/** Build a dome whose vertex colours fade from zenith to haze at the horizon. */
-function makeSkyDome(): Mesh {
-  const geometry = new SphereGeometry(6_000, 24, 16);
-  const position = geometry.getAttribute('position');
-  const colors = new Float32Array(position.count * 3);
-
-  const zenith = new Color(ZENITH);
-  const haze = new Color(HAZE);
-  const blended = new Color();
-
-  for (let i = 0; i < position.count; i++) {
-    // Normalised height up the dome, biased so the gradient sits near the horizon.
-    const height = Math.max(0, position.getY(i) / 6_000);
-    blended.copy(haze).lerp(zenith, Math.pow(height, 0.55));
-    colors[i * 3] = blended.r;
-    colors[i * 3 + 1] = blended.g;
-    colors[i * 3 + 2] = blended.b;
-  }
-
-  geometry.setAttribute('color', new BufferAttribute(colors, 3));
-
-  // Rendered from the inside, unlit, and never fogged.
-  const mesh = new Mesh(
-    geometry,
-    new MeshBasicMaterial({ vertexColors: true, side: BackSide, fog: false }),
-  );
-  mesh.renderOrder = -1;
-  return mesh;
+/** Pre-filter the sky so rough materials have something to reflect. */
+function skyEnvironment(renderer: WebGLRenderer, sky: Texture): Texture {
+  const pmrem = new PMREMGenerator(renderer);
+  const target = pmrem.fromEquirectangular(sky);
+  pmrem.dispose();
+  return target.texture;
 }
 
 export class Environment {
   readonly sun: DirectionalLight;
 
-  private readonly dome: Mesh;
   private readonly ground: Mesh;
+  private readonly sky: Texture;
   private readonly environmentMap: Texture;
 
   constructor(
     private readonly scene: Scene,
     renderer: WebGLRenderer,
   ) {
-    scene.background = new Color(HAZE);
     scene.fog = new Fog(HAZE, FOG_NEAR_M, FOG_FAR_M);
-    this.environmentMap = skyEnvironment(renderer);
-    scene.environment = this.environmentMap;
 
-    this.dome = makeSkyDome();
-    scene.add(this.dome);
+    this.sky = skyTexture();
+    scene.background = this.sky;
+    this.environmentMap = skyEnvironment(renderer, this.sky);
+    scene.environment = this.environmentMap;
 
     this.ground = new Mesh(
       new PlaneGeometry(GROUND_RADIUS_M * 2, GROUND_RADIUS_M * 2),
@@ -211,7 +188,6 @@ export class Environment {
 
   /** Keep the sky and ground centred on the viewer so neither edge is reachable. */
   follow(viewer: Object3D): void {
-    this.dome.position.set(viewer.position.x, 0, viewer.position.z);
     this.ground.position.x = viewer.position.x;
     this.ground.position.z = viewer.position.z;
 
@@ -227,8 +203,10 @@ export class Environment {
 
   dispose(): void {
     this.scene.environment = null;
+    this.scene.background = null;
     this.environmentMap.dispose();
-    for (const mesh of [this.dome, this.ground]) {
+    this.sky.dispose();
+    for (const mesh of [this.ground]) {
       this.scene.remove(mesh);
       mesh.geometry.dispose();
       const material = mesh.material;

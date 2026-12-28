@@ -375,8 +375,13 @@ function addBuilding(
     const length = Math.hypot(dx, dz);
     if (length < 1e-4) continue;
 
-    const nx = dz / length;
-    const nz = -dx / length;
+    // Normal of the wall, matched to the way its triangles are actually
+    // wound. These disagreed: the attribute pointed into the building while
+    // the faces pointed out. Lambert shading hid it, but screen-space
+    // occlusion reads the attribute and saw every wall as back-facing, which
+    // marked them fully occluded and rendered the city solid black.
+    const nx = -dz / length;
+    const nz = dx / length;
     const wr = r * WALL_SHADE;
     const wg = g * WALL_SHADE;
     const wb = b * WALL_SHADE;

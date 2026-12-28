@@ -104,7 +104,7 @@ async function boot(): Promise<void> {
   const overlay = document.querySelector<HTMLElement>('#overlay');
   if (canvas === null || overlay === null) throw new Error('page markup is missing #view/#overlay');
 
-  const { renderer, camera, scene, dispose: disposeViewport } = createViewport(canvas);
+  const { renderer, camera, scene, render, dispose: disposeViewport } = createViewport(canvas);
   const environment = new Environment(scene, renderer);
 
   const city = new Group();
@@ -215,7 +215,7 @@ async function boot(): Promise<void> {
       hud.setVisible(riding);
       if (riding) hud.update(bike, streamer.stats());
 
-      renderer.render(scene, camera);
+      render();
     },
   });
 

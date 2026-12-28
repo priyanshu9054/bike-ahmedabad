@@ -12,15 +12,28 @@
 
 import {
   ACESFilmicToneMapping,
+  HalfFloatType,
   PCFSoftShadowMap,
   PerspectiveCamera,
   Scene,
   WebGLRenderer,
 } from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 
 const FIELD_OF_VIEW_DEGREES = 68;
 const NEAR_PLANE_M = 0.25;
-const FAR_PLANE_M = 7_500;
+/**
+ * Far plane.
+ *
+ * It used to be 7,500 m, which only the sky dome needed. That dome is a
+ * background texture now and the ground plane stops at 1,500 m, so this can
+ * come in to where the fog has already closed — and the depth buffer gets
+ * the precision that screen-space occlusion needs to work at all.
+ */
+const FAR_PLANE_M = 2_000;
 const MAX_PIXEL_RATIO = 2;
 
 /**
@@ -33,8 +46,22 @@ export interface Viewport {
   readonly renderer: WebGLRenderer;
   readonly camera: PerspectiveCamera;
   readonly scene: Scene;
+  /** Draws a frame through the post chain. */
+  readonly render: () => void;
   readonly dispose: () => void;
 }
+
+/**
+ * Ambient occlusion radius, in metres.
+ *
+ * Half a metre is the scale of the contacts that matter on a street: a kerb
+ * meeting tarmac, a tyre meeting the road, the recess a window sits in.
+ * Larger and whole facades grey over; smaller and it only darkens seams.
+ */
+const AO_RADIUS_M = 0.5;
+
+/** Occlusion is rendered at this fraction of the frame and upsampled. */
+const AO_SCALE = 0.5;
 
 export function createViewport(canvas: HTMLCanvasElement): Viewport {
   const renderer = new WebGLRenderer({
@@ -54,6 +81,32 @@ export function createViewport(canvas: HTMLCanvasElement): Viewport {
   const scene = new Scene();
   const camera = new PerspectiveCamera(FIELD_OF_VIEW_DEGREES, 1, NEAR_PLANE_M, FAR_PLANE_M);
 
+  /**
+   * Post chain: scene, then occlusion, then tone mapping.
+   *
+   * Occlusion runs on linear colour before the filmic curve, so the
+   * intermediate targets are half float and `OutputPass` does the tone
+   * mapping and sRGB conversion at the very end.
+   */
+  const composer = new EffectComposer(renderer);
+  composer.renderTarget1.texture.type = HalfFloatType;
+  composer.renderTarget2.texture.type = HalfFloatType;
+  composer.addPass(new RenderPass(scene, camera));
+
+  const ao = new GTAOPass(scene, camera, 1, 1);
+  ao.updateGtaoMaterial({ radius: AO_RADIUS_M, samples: 8, distanceExponent: 1, thickness: 1 });
+  ao.updatePdMaterial({
+    lumaPhi: 10,
+    depthPhi: 2,
+    normalPhi: 3,
+    radius: 4,
+    radiusExponent: 1,
+    rings: 2,
+    samples: 16,
+  });
+  composer.addPass(ao);
+  composer.addPass(new OutputPass());
+
   const resize = (): void => {
     const width = window.innerWidth;
     const height = window.innerHeight;
@@ -61,6 +114,16 @@ export function createViewport(canvas: HTMLCanvasElement): Viewport {
     renderer.setSize(width, height, false);
     camera.aspect = width / Math.max(1, height);
     camera.updateProjectionMatrix();
+
+    composer.setSize(width, height);
+    // Occlusion runs at half resolution and is upsampled. At full size it
+    // cost enough to miss the frame budget intermittently — 51 fps with a
+    // p95 of 33 ms, which is every other frame dropping to vsync's half
+    // step. It is a low-frequency signal; halving it is invisible.
+    ao.setSize(
+      Math.max(1, Math.floor(width * AO_SCALE)),
+      Math.max(1, Math.floor(height * AO_SCALE)),
+    );
   };
 
   resize();
@@ -71,7 +134,11 @@ export function createViewport(canvas: HTMLCanvasElement): Viewport {
     renderer,
     camera,
     scene,
+    render: () => {
+      composer.render();
+    },
     dispose: () => {
+      composer.dispose();
       window.removeEventListener('resize', resize);
       window.removeEventListener('orientationchange', resize);
       renderer.dispose();
