@@ -73,9 +73,6 @@ export class Crowd {
   private readonly actors: Actor[] = [];
   private readonly inUse = new Map<string, Actor>();
 
-  /** Keys currently covered by an actor, for the streamer to hide. */
-  private readonly covered = new Set<string>();
-
   /** True when the clip is a walk, so the actors should cover ground. */
   private readonly walks: boolean;
 
@@ -83,16 +80,6 @@ export class Crowd {
     this.object.name = 'crowd';
     const name = model.clip?.name.toLowerCase() ?? '';
     this.walks = name === 'andar' || name === 'walk';
-  }
-
-  /**
-   * Which placements are being animated right now.
-   *
-   * The streamer hides the instance under each of these, so a person is never
-   * drawn twice — once walking and once standing inside themselves.
-   */
-  coveredKeys(): ReadonlySet<string> {
-    return this.covered;
   }
 
   /**
@@ -138,9 +125,6 @@ export class Crowd {
       this.inUse.set(key, actor);
     }
 
-    this.covered.clear();
-    for (const key of this.inUse.keys()) this.covered.add(key);
-
     for (const actor of this.actors) {
       if (!actor.root.visible) continue;
 
@@ -161,7 +145,6 @@ export class Crowd {
     }
     this.actors.length = 0;
     this.inUse.clear();
-    this.covered.clear();
   }
 
   /** An idle actor, cloning a new one if the pool has not filled yet. */

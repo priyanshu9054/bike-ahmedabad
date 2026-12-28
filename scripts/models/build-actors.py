@@ -27,7 +27,7 @@ one is deliberately a pile of overlapping islands. Each part is instead put in
 the vertex group of the bone that drives it, at full weight, before the parts
 are joined — which is exactly as accurate here and cannot fail to converge.
 
-Outputs: public/models/pedestrian.glb, rickshaw.glb, rider.glb
+Outputs: public/models/pedestrian.glb, rickshaw.glb
 """
 
 from __future__ import annotations
@@ -408,67 +408,10 @@ def build_rickshaw() -> None:
     export(os.path.join(OUT_DIR, "rickshaw.glb"), [mesh], with_animation=False)
 
 
-# --------------------------------------------------------------------------
-# Rider: the bike and the person on it, seen from behind
-# --------------------------------------------------------------------------
-
-WHEEL_R = 0.34
-
-
-def build_rider() -> None:
-    reset()
-
-    parts = [
-        cylinder("wheel_rear", WHEEL_R, 0.045, (0, 0.52, WHEEL_R), TYRE, (0, math.radians(90), 0), sides=18),
-        cylinder("wheel_front", WHEEL_R, 0.045, (0, -0.53, WHEEL_R), TYRE, (0, math.radians(90), 0), sides=18),
-        cylinder("hub_rear", 0.05, 0.08, (0, 0.52, WHEEL_R), CHROME, (0, math.radians(90), 0), sides=8),
-        cylinder("hub_front", 0.05, 0.08, (0, -0.53, WHEEL_R), CHROME, (0, math.radians(90), 0), sides=8),
-        box("down_tube", (0.045, 0.95, 0.045), (0, 0.02, 0.6), BIKE_FRAME, (math.radians(20), 0, 0)),
-        box("top_tube", (0.04, 0.8, 0.04), (0, 0.02, 0.93), BIKE_FRAME, (math.radians(6), 0, 0)),
-        box("seat_tube", (0.042, 0.042, 0.52), (0, 0.42, 0.78), BIKE_FRAME, (math.radians(-14), 0, 0)),
-        box("fork", (0.042, 0.042, 0.66), (0, -0.5, 0.68), CHROME, (math.radians(9), 0, 0)),
-        box("saddle", (0.11, 0.26, 0.055), (0, 0.44, 1.03), (0.1, 0.1, 0.11, 1.0)),
-        cylinder("bars", 0.022, 0.46, (0, -0.47, 1.0), CHROME, (0, math.radians(90), 0), sides=8),
-        cylinder("crank", 0.085, 0.03, (0, 0.12, 0.3), CHROME, (0, math.radians(90), 0), sides=10),
-    ]
-
-    # The rider, leaning onto the bars.
-    parts += [
-        ball("r_pelvis", 0.145, (0, 0.38, 1.05), TROUSERS, squash=(1.0, 0.85, 0.72)),
-        strut("r_back", (0, 0.36, 1.04), (0, 0.08, 1.44), 0.17, 0.2, SHIRT),
-        ball("r_chest", 0.185, (0, 0.09, 1.43), SHIRT, squash=(1.0, 0.74, 0.62)),
-        ball("r_head", 0.115, (0, -0.02, 1.62), SKIN, squash=(0.88, 0.94, 1.08)),
-        ball("r_hair", 0.12, (0, 0.01, 1.65), HAIR, squash=(0.88, 0.92, 0.78)),
-    ]
-
-    for x in (-1.0, 1.0):
-        shoulder = (x * 0.17, 0.1, 1.41)
-        hand = (x * 0.2, -0.44, 1.02)
-        hip = (x * 0.1, 0.34, 1.0)
-        knee = (x * 0.1, -0.04, 0.64)
-        pedal = (x * 0.1, 0.14, 0.32)
-
-        parts += [
-            ball(f"r_shoulder{x:+.0f}", 0.075, shoulder, SHIRT),
-            strut(f"r_arm{x:+.0f}", shoulder, hand, 0.058, 0.042, SHIRT),
-            ball(f"r_hand{x:+.0f}", 0.05, hand, SKIN),
-            ball(f"r_hip{x:+.0f}", 0.095, hip, TROUSERS),
-            strut(f"r_thigh{x:+.0f}", hip, knee, 0.105, 0.08, TROUSERS),
-            ball(f"r_knee{x:+.0f}", 0.075, knee, TROUSERS),
-            strut(f"r_shin{x:+.0f}", knee, pedal, 0.072, 0.055, TROUSERS),
-            box(f"r_foot{x:+.0f}", (0.085, 0.2, 0.065), (x * 0.1, 0.14, 0.28), SHOE),
-        ]
-
-    mesh = join("rider", parts)
-    one_material("rider", [mesh])
-    export(os.path.join(OUT_DIR, "rider.glb"), [mesh], with_animation=False)
-
-
 def main() -> None:
-    # The rider is no longer built here: the player now rides a CC0 scanned
-    # bicycle with one of the CC0 characters seated on it, which is a better
-    # model than this script could produce. `build_rider` is kept as the
-    # fallback if that asset ever goes missing.
+    # No rider here: the player rides a CC0 scanned bicycle with one of the
+    # CC0 characters seated on it, which is a better model than primitives
+    # could give. The builder that used to make one has gone with it.
     build_pedestrian()
     build_rickshaw()
 

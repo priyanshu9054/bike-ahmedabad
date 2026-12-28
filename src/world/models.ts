@@ -48,7 +48,6 @@ export const PEOPLE_MODELS: readonly string[] = [
 /** Vehicles and the player, built by `scripts/models/build-actors.py`. */
 export const VehicleModel = {
   Rickshaw: 'rickshaw',
-  Car: 'car',
   /** The player's bicycle. A rider is seated on it separately. */
   Bike: 'bike',
 } as const;
