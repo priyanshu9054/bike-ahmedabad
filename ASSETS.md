@@ -34,12 +34,13 @@ is and is not ours.
 
 ## Textures
 
-| File                          | Source                                                                                                                                                                                                                                | Licence |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `public/textures/facade*.jpg` | composited by `scripts/models/build-facades.py` from ambientCG [Bricks094](https://ambientcg.com/view?id=Bricks094), [Plaster001](https://ambientcg.com/view?id=Plaster001), [Concrete034](https://ambientcg.com/view?id=Concrete034) | CC0 1.0 |
-| `public/textures/road*.jpg`   | ambientCG [Asphalt026A](https://ambientcg.com/view?id=Asphalt026A), resized                                                                                                                                                           | CC0 1.0 |
-| `public/textures/ground*.jpg` | ambientCG [Ground054](https://ambientcg.com/view?id=Ground054), resized                                                                                                                                                               | CC0 1.0 |
-| `public/textures/foliage.png` | composited by `scripts/models/build-foliage.py` from ambientCG [LeafSet024](https://ambientcg.com/view?id=LeafSet024)                                                                                                                 | CC0 1.0 |
+| File                                | Source                                                                                                                                                                                                                                | Licence |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `public/textures/facade*.jpg`       | composited by `scripts/models/build-facades.py` from ambientCG [Bricks094](https://ambientcg.com/view?id=Bricks094), [Plaster001](https://ambientcg.com/view?id=Plaster001), [Concrete034](https://ambientcg.com/view?id=Concrete034) | CC0 1.0 |
+| `public/textures/road*.jpg`         | ambientCG [Asphalt026A](https://ambientcg.com/view?id=Asphalt026A), resized                                                                                                                                                           | CC0 1.0 |
+| `public/textures/ground*.jpg`       | ambientCG [Ground054](https://ambientcg.com/view?id=Ground054), resized                                                                                                                                                               | CC0 1.0 |
+| `public/hdri/clarens_midday_2k.hdr` | [Poly Haven — Clarens Midday](https://polyhaven.com/a/clarens_midday)                                                                                                                                                                 | CC0 1.0 |
+| `public/textures/foliage.png`       | composited by `scripts/models/build-foliage.py` from ambientCG [LeafSet024](https://ambientcg.com/view?id=LeafSet024)                                                                                                                 | CC0 1.0 |
 
 Each surface ships albedo, normal and roughness. Colour alone is what made
 the city look flat.
