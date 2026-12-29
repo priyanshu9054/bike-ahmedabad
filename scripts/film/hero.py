@@ -34,11 +34,6 @@ OUT = os.path.join(ROOT, "renders", "hero")
 #: Frame size for the film, and so for these checks.
 WIDTH, HEIGHT = 1440, 900
 
-#: Where the seated rider sits on the bicycle. Matches `src/bike/rider.ts`,
-#: so what the film shows is what the game shows.
-SADDLE_HEIGHT_M = 0.46
-SADDLE_SETBACK_M = 0.14
-
 #: The character to seat. Any of the eight would do.
 RIDER = "people/crowd_spectator_man_blue_tshirt"
 
@@ -106,49 +101,95 @@ def build_hero():
             obj.parent = hero
             obj.location.z -= lowest
 
+    # Sit the rider so the hips land on the saddle, not the root.
     for obj in rider:
         if obj.parent is None:
             obj.parent = hero
-            obj.location.y += SADDLE_SETBACK_M
-            obj.location.z += SADDLE_HEIGHT_M
+            obj.location.y += SADDLE[1]
+            obj.location.z += SADDLE[2] - HIP_ABOVE_ROOT_M
 
-    pose_for_cycling(rider)
+    pose_for_cycling(rider, hero)
     return hero
 
 
-#: Bones the sitting clip leaves wrong for a bicycle, and roughly how far
-#: each needs to move. UNUSED — kept as a record of what was tried.
+#: Contact points on the bicycle, in Blender space, measured off the mesh.
 #:
-#: Three attempts failed here and the failure is worth writing down.
+#: Measured from the glTF buffer rather than after import, which is what
+#: finally made them make sense: earlier probes put the grips and the pedals
+#: both at the middle of a 1.9 m bike, because the filters were catching the
+#: stem and the crank housing. In glTF the bike is x wide, y up, z long and
+#: faces -z; Blender's importer maps that to x, -z, y.
+GRIP = {"E": (-0.30, 0.336, 1.26), "D": (0.30, 0.336, 1.26)}
+
+#: Pedals at opposite ends of the stroke, so the legs are caught mid-turn
+#: rather than frozen symmetrically.
+PEDAL = {"E": (-0.11, 0.06, 0.47), "D": (0.11, -0.21, 0.20)}
+
+#: Saddle top, and how far the hips ride above the character's root.
 #:
-#: These characters ship ten clips and not one is a cycling pose. `sentar`
-#: is a chair: knees together, hands in the lap, back upright. On a bicycle
-#: that leaves the hands in mid-air beside the saddle and the feet past the
-#: pedals.
-#:
-#: Posing by Euler angle failed because the rig rests with its arms pointing
-#: upward, so a forward rotation threw them out like a diving pose. Aiming
-#: each bone at a target direction failed differently: aiming a parent
-#: cascades through its children, and aiming the spine tore the mesh apart.
-#:
-#: What this actually needs is an IK pass — targets at the grips and the
-#: pedals, solved down the arm and leg chains, with the spine left alone.
-#: That is a real piece of rigging work and it has not been done, so the
-#: hero still sits on this bike as though it were a chair.
+#: The root is at the feet. The bind pose puts the hips 0.89 m above it, but
+#: the sitting clip drops them a good deal further than its hip channel
+#: suggests, so the usable figure was found by bracketing: 0.52 left him
+#: standing over the frame, 0.89 sank him below the saddle.
+SADDLE = (0.0, -0.30, 0.98)
+HIP_ABOVE_ROOT_M = 0.68
 
 
-def pose_for_cycling(objects) -> None:
-    """Select the sitting clip, which is the closest of the ten shipped.
+def ik_target(name: str, location, parent):
+    """An empty for an IK chain to reach for."""
+    empty = bpy.data.objects.new(name, None)
+    empty.empty_display_size = 0.05
+    empty.location = Vector(location)
+    bpy.context.scene.collection.objects.link(empty)
+    empty.parent = parent
+    return empty
 
-    Not a cycling pose. See the note above for why there is not one yet.
+
+def pose_for_cycling(objects, hero) -> None:
+    """Put the hands on the grips and the feet on the pedals, with IK.
+
+    None of the ten clips these characters ship is a cycling pose — `sentar`
+    is a kitchen chair — and posing the bones by hand failed three times.
+    Euler angles threw the arms out like a diving pose, because the rig
+    rests with its arms raised. Aiming each bone cascaded through its
+    children and tore the mesh when the spine moved.
+
+    Inverse kinematics is the tool for this: name the two points a limb has
+    to reach, let the solver find the joint angles, and leave the spine
+    alone. Two bones per chain, which is what an arm and a leg are.
     """
     for obj in objects:
-        if obj.animation_data is None:
+        if obj.type != "ARMATURE":
             continue
-        for action in bpy.data.actions:
-            if action.name.lower().endswith("sentar"):
-                obj.animation_data.action = action
-                break
+
+        # The sitting clip gets the torso roughly right; IK fixes the limbs.
+        if obj.animation_data is not None:
+            for action in bpy.data.actions:
+                if action.name.lower().endswith("sentar"):
+                    obj.animation_data.action = action
+                    break
+
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.mode_set(mode="POSE")
+
+        chains = (
+            ("Antebraco_E", GRIP["E"], "grip_l"),
+            ("Antebraco_D", GRIP["D"], "grip_r"),
+            ("Canela_E", PEDAL["E"], "pedal_l"),
+            ("Canela_D", PEDAL["D"], "pedal_r"),
+        )
+        for bone_name, location, label in chains:
+            bone = obj.pose.bones.get(bone_name)
+            if bone is None:
+                continue
+            constraint = bone.constraints.new("IK")
+            constraint.target = ik_target(label, location, hero)
+            # Two bones: the limb and the one above it. More would drag the
+            # spine along, which is what wrecked the earlier attempts.
+            constraint.chain_count = 2
+
+        bpy.ops.object.mode_set(mode="OBJECT")
+        bpy.context.view_layer.update()
 
 
 def camera_at(location, target) -> None:
