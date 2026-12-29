@@ -123,7 +123,7 @@ GRIP = {"E": (-0.30, 0.336, 1.26), "D": (0.30, 0.336, 1.26)}
 
 #: Pedals at opposite ends of the stroke, so the legs are caught mid-turn
 #: rather than frozen symmetrically.
-PEDAL = {"E": (-0.11, 0.06, 0.47), "D": (0.11, -0.21, 0.20)}
+PEDAL = {"E": (-0.11, 0.02, 0.45), "D": (0.11, -0.16, 0.25)}
 
 #: Saddle top, and how far the hips ride above the character's root.
 #:
@@ -131,7 +131,16 @@ PEDAL = {"E": (-0.11, 0.06, 0.47), "D": (0.11, -0.21, 0.20)}
 #: the sitting clip drops them a good deal further than its hip channel
 #: suggests, so the usable figure was found by bracketing: 0.52 left him
 #: standing over the frame, 0.89 sank him below the saddle.
-SADDLE = (0.0, -0.30, 0.98)
+#: Shifted back from the saddle's top centre so the rider sits behind its
+#: nose rather than through it.
+SADDLE = (0.0, -0.345, 0.98)
+
+#: Forward lean at the waist and chest, in degrees.
+#:
+#: Safe to rotate directly where the limbs were not: the arm and leg chains
+#: are two bones each, so they stop below the spine and the IK simply
+#: re-solves to keep the hands on the grips as the shoulders come forward.
+SPINE_LEAN = {"Coluna": -16.0, "Peito": -8.0, "Pescoco": 14.0, "Cabeca": 10.0}
 HIP_ABOVE_ROOT_M = 0.68
 
 
@@ -171,6 +180,15 @@ def pose_for_cycling(objects, hero) -> None:
 
         bpy.context.view_layer.objects.active = obj
         bpy.ops.object.mode_set(mode="POSE")
+
+        # Lean onto the bars. Done before the IK is added so the solver sees
+        # the leaned shoulders when it reaches for the grips.
+        for name, degrees in SPINE_LEAN.items():
+            bone = obj.pose.bones.get(name)
+            if bone is None:
+                continue
+            bone.rotation_mode = "XYZ"
+            bone.rotation_euler.x += math.radians(degrees)
 
         chains = (
             ("Antebraco_E", GRIP["E"], "grip_l"),
