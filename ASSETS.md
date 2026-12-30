@@ -45,6 +45,82 @@ is and is not ours.
 Each surface ships albedo, normal and roughness. Colour alone is what made
 the city look flat.
 
+## How a hero asset is made
+
+Reference images of the real thing, an image-to-3D pass to get a shell, then
+segmentation to cut the shell into the parts that have to move:
+
+1. **Reference.** Gather photographs of the actual vehicle from several
+   angles. Provenance of every image is recorded in the table below before
+   anything is generated from it — see the rights note at the end of this
+   section, which is not a formality.
+2. **Image to 3D.** Feed the images to [Tripo](https://www.tripo3d.ai/) and
+   export GLB.
+3. **Segment the wheels.** What comes back is one welded shell: a single
+   mesh, a single node, nothing that can turn.
+   `scripts/models/segment-wheels.py` cuts the wheels off it and leaves them
+   as named children of the body, each with its origin on its own hub:
+
+   ```bash
+   blender --background --python scripts/models/segment-wheels.py -- \
+       --input public/models/vehicles/NAME.glb --dry-run   # measure first
+   blender --background --python scripts/models/segment-wheels.py -- \
+       --input public/models/vehicles/NAME.glb
+   ```
+
+   The hubs are measured, not assumed. A tyre's contact patch sits directly
+   below its hub and is exactly as wide as the tyre, which gives the axle's
+   position and the cut's width; the tyre's chord at a known height above the
+   ground gives the radius. `--wheels 2|3|4` picks the layout, `--dry-run`
+   prints every measurement and writes nothing. It is a first pass — open the
+   result in Blender before committing it.
+
+   It wants the dense mesh, so run it before step 4 and not after. Measured
+   against the one-piece models already here: on `bike.glb` at its full
+   19,042 faces the two radii agree to within a percent (0.346 m and
+   0.350 m); on the cars, already decimated to 2,000, the four readings of
+   one wheel spread from 0.133 m to 0.203 m, which is why the median is what
+   gets used and why a spread that wide prints a warning. The auto-rickshaw
+   is the known failure: its front wheel is found and its rear pair is not,
+   the rear wheels being tucked inside a tall shell that the measurement
+   cannot see past.
+
+4. **Decimate.** `scripts/models/decimate-vehicles.py`, for the reasons in
+   the section above: a parked car is scenery, and there are 10,798 of them
+   inside the streaming radius.
+
+### The node names are the contract
+
+A segmented vehicle exports as a `body` node with wheels parented to it,
+named `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` — or `wheel_f` and
+`wheel_r` for a bicycle, `wheel_f`, `wheel_rl`, `wheel_rr` for a rickshaw.
+Each wheel's origin is its hub, so spinning one is a rotation about its own
+local axle and steering the front pair is a rotation of the same node. No
+further rigging, and nothing for the renderer to guess.
+
+Nothing in `src/` reads these names yet. The models in
+`public/models/vehicles/` are all still one-piece, which is why no wheel in
+the game turns; the script is the half of that fix which belongs to the
+asset pipeline.
+
+### Rights, which are the hard part here
+
+Everything else in this file is CC0 by deliberate choice, and that is what
+makes a public repository safe to clone. A model generated from reference
+images is not automatically in that position:
+
+- The images carry their photographer's rights. Found on a social network is
+  not a licence, and a 3D model is a derivative work of what it was
+  generated from.
+- Tripo's own terms govern what may be done with its outputs, by plan.
+- An asset whose provenance cannot be stated belongs nowhere near a public
+  repository, however good it looks.
+
+So: use images that are CC0, public domain, or yours; record the source of
+each one in the table above alongside everything else; and if neither is
+possible for a given vehicle, it does not ship. This is the same standard the
+rest of this file already holds to, applied to a newer tool.
+
 ## Known gap: hero assets are still primitives
 
 `rickshaw.glb`, `car_0-2` and `tree_0-1` are still generated from Blender
