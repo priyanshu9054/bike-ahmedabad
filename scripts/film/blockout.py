@@ -48,7 +48,9 @@ WIDTH, HEIGHT = 1440, 900
 #: Stills to render, in seconds. One per beat, plus the opening.
 CHECK_AT = (0, 4, 6, 9, 12, 19, 24, 28)
 
-ROAD_WIDTH = 9.0
+#: Widened from 9 m. At nine the avenue was a canyon with no sky in frame,
+#: which is the opposite of the Sabarmati riverfront.
+ROAD_WIDTH = 14.0
 LANE = ROAD_WIDTH / 4
 
 
@@ -112,6 +114,16 @@ def world_and_ground() -> None:
 
     box("ground", (400, 400, 0.1), (0, 0, -0.05), (0.07, 0.07, 0.075, 1.0))
 
+    # A sun, which the first pass did without. With only the HDRI there were
+    # no contact shadows at all and every box floated above the road — by
+    # far the worst thing in those frames.
+    sun_data = bpy.data.lights.new("sun", type="SUN")
+    sun_data.energy = 3.2
+    sun_data.angle = math.radians(1.5)
+    sun = bpy.data.objects.new("sun", sun_data)
+    sun.rotation_euler = (math.radians(52), 0, math.radians(35))
+    bpy.context.scene.collection.objects.link(sun)
+
 
 def street() -> None:
     """A promenade running north, a pol lane turning east off it.
@@ -122,17 +134,17 @@ def street() -> None:
     # The avenue the ride starts on, running +Y.
     box("avenue", (ROAD_WIDTH, 170, 0.04), (0, 60, 0.02), (0.12, 0.12, 0.13, 1.0))
     # The lane it turns into at the junction, running +X.
-    box("pol_lane", (90, 5.0, 0.04), (46, 128, 0.02), (0.12, 0.12, 0.13, 1.0))
+    box("pol_lane", (90, 7.5, 0.04), (46, 128, 0.02), (0.12, 0.12, 0.13, 1.0))
 
     for index in range(26):
         y = -12 + index * 7.0
         for side in (-1, 1):
-            height = 7 + ((index * 37) % 5) * 3.2
+            height = 6 + ((index * 37) % 4) * 2.4
             depth = 7 + ((index * 53) % 3) * 2.0
             box(
                 f"block_{side}_{index}",
                 (depth, 6.4, height),
-                (side * (ROAD_WIDTH / 2 + depth / 2 + 2.2), y, height / 2),
+                (side * (ROAD_WIDTH / 2 + depth / 2 + 3.4), y, height / 2),
                 (0.3 + (index % 3) * 0.08, 0.27, 0.24, 1.0),
             )
 
@@ -140,11 +152,11 @@ def street() -> None:
     for index in range(16):
         x = 12 + index * 5.5
         for side in (-1, 1):
-            height = 5 + ((index * 29) % 4) * 2.4
+            height = 4.5 + ((index * 29) % 3) * 1.8
             box(
                 f"pol_{side}_{index}",
                 (5.0, 5.0, height),
-                (x, 128 + side * 5.6, height / 2),
+                (x, 128 + side * 6.4, height / 2),
                 (0.34, 0.3, 0.26, 1.0),
             )
 
@@ -155,27 +167,30 @@ def street() -> None:
             box(
                 f"parked_{side}_{index}",
                 (1.8, 4.2, 1.5),
-                (side * (ROAD_WIDTH / 2 - 1.2), y, 0.75),
+                (side * (ROAD_WIDTH / 2 - 1.1), y, 0.75),
                 (0.2, 0.2, 0.22, 1.0),
             )
 
 
 def ride():
     """The bike: north up the avenue, right into the lane, stop, go on."""
-    bike = box("bike", (0.6, 1.8, 1.7), (0, 0, 0.85), (0.85, 0.55, 0.1, 1.0))
+    # Bike-sized, so framing judgements made here still hold when the real
+    # hero replaces it. The first pass used a 1.7 m tall slab that filled
+    # far more of the frame than a bicycle ever will.
+    bike = box("bike", (0.6, 1.75, 1.15), (0, 0, 0.58), (0.85, 0.55, 0.1, 1.0))
 
     # Up the avenue at about 6 m/s.
-    key(bike, at(0), (0, 0, 0.85), 0.0)
-    key(bike, at(11), (0, 118, 0.85), 0.0)
+    key(bike, at(0), (0, 0, 0.58), 0.0)
+    key(bike, at(11), (0, 118, 0.58), 0.0)
     # Into the turn, nose swinging east.
-    key(bike, at(12), (1.2, 125, 0.85), 0.0)
-    key(bike, at(13.5), (7.0, 128, 0.85), -math.pi / 2)
+    key(bike, at(12), (1.2, 125, 0.58), 0.0)
+    key(bike, at(13.5), (7.0, 128, 0.58), -math.pi / 2)
     # Stopped for people crossing.
-    key(bike, at(15), (11.0, 128, 0.85), -math.pi / 2)
-    key(bike, at(19), (11.4, 128, 0.85), -math.pi / 2)
+    key(bike, at(15), (11.0, 128, 0.58), -math.pi / 2)
+    key(bike, at(19), (11.4, 128, 0.58), -math.pi / 2)
     # Away again, down the lane past the shopfronts.
-    key(bike, at(24), (42, 128, 0.85), -math.pi / 2)
-    key(bike, at(30), (86, 128, 0.85), -math.pi / 2)
+    key(bike, at(24), (42, 128, 0.58), -math.pi / 2)
+    key(bike, at(30), (86, 128, 0.58), -math.pi / 2)
 
     return bike
 
@@ -229,15 +244,19 @@ def chase_camera(bike) -> None:
     track.up_axis = "UP_Y"
 
     # Orbit: behind at first, swinging round to the side and then the front.
+    # Pulled back from 6.5 m to 9-10 m and lifted. At the old distance the
+    # bike filled the centre of frame through the turn and hid the junction
+    # entirely, which is the beat the whole shot hangs on.
     path = (
-        (0, (0.0, -6.5, 2.6)),
-        (9, (-2.6, -6.0, 2.4)),
-        (12, (-5.0, -4.0, 2.4)),
-        (19, (-6.5, 1.0, 2.2)),
-        (22, (-4.0, 6.0, 2.3)),
-        (24, (0.5, 7.5, 2.4)),
-        (28, (3.0, 6.5, 3.4)),
-        (30, (4.0, 5.0, 7.0)),
+        (0, (0.0, -9.5, 3.0)),
+        (9, (-3.4, -9.0, 3.0)),
+        (12, (-7.5, -6.5, 4.2)),
+        (14, (-9.0, -2.0, 4.4)),
+        (19, (-9.5, 1.5, 3.0)),
+        (22, (-6.0, 8.0, 3.0)),
+        (24, (0.5, 10.5, 3.0)),
+        (28, (4.0, 9.0, 4.2)),
+        (30, (5.0, 7.0, 8.5)),
     )
     for second, offset in path:
         frame = at(second)
