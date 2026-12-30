@@ -20,6 +20,7 @@ import {
   type Object3D,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { PropKind, PROP_MODEL_NAMES } from '@/world/features';
 
@@ -70,22 +71,86 @@ export interface PropModel {
  * single geometry with the node transform baked in, because instancing
  * composes its own matrix and never reads the node.
  */
+/**
+ * Collapse every mesh in a loaded vehicle into one geometry.
+ *
+ * A one-piece model has exactly one mesh and this is a clone. A segmented
+ * one — body plus `wheel_*`, which is what `scripts/models/segment-wheels.py`
+ * produces — has five: the body is the scene's only root and the wheels hang
+ * off it. Taking the first mesh found therefore keeps the body and silently
+ * drops every wheel, and grounds what is left on the body's underside rather
+ * than on a tyre. So all of them are baked into world space and merged.
+ *
+ * Merging is right for scenery and only for scenery: a parked car has
+ * nothing to spin, and instancing composes its own matrix and never reads a
+ * node anyway. Traffic would want those wheels kept apart, and that is a
+ * different loader rather than a flag on this one.
+ */
+export function flattenVehicle(root: Object3D): BufferGeometry | undefined {
+  root.updateMatrixWorld(true);
+
+  const found: Mesh[] = [];
+  root.traverse((node: Object3D) => {
+    const mesh = node as Mesh;
+    if (mesh.isMesh === true) found.push(mesh);
+  });
+  if (found.length === 0) return undefined;
+
+  const baked = found.map((mesh) => {
+    const geometry = mesh.geometry.clone();
+    geometry.applyMatrix4(mesh.matrixWorld);
+    return geometry;
+  });
+  const first = baked[0];
+  if (first === undefined) return undefined;
+  if (baked.length === 1) return first;
+
+  // Merging needs every geometry to agree on its attributes, and parts cut
+  // from one shell do agree — but a model that arrived another way may not,
+  // so keep what they all have and drop the rest rather than refusing.
+  const shared = Object.keys(first.attributes).filter((name) =>
+    baked.every((geometry) => geometry.getAttribute(name) !== undefined),
+  );
+  for (const geometry of baked) {
+    for (const name of Object.keys(geometry.attributes)) {
+      if (!shared.includes(name)) geometry.deleteAttribute(name);
+    }
+  }
+
+  // Indexed and non-indexed cannot be merged together either.
+  const parts = baked.some((geometry) => geometry.index === null)
+    ? baked.map((geometry) => (geometry.index === null ? geometry : geometry.toNonIndexed()))
+    : baked;
+
+  // A null merge means they disagreed in some way not handled above. The
+  // biggest part is the body, which is a worse car but still a car.
+  return (
+    mergeGeometries(parts, false) ??
+    parts.reduce((biggest, geometry) =>
+      geometry.getAttribute('position').count > biggest.getAttribute('position').count
+        ? geometry
+        : biggest,
+    )
+  );
+}
+
 async function loadVehicle(
   loader: GLTFLoader,
   entry: (typeof VEHICLES)[number],
 ): Promise<PropModel | undefined> {
   const gltf = await loader.loadAsync(`models/vehicles/${entry.file}.glb`);
-  gltf.scene.updateMatrixWorld(true);
+
+  const geometry = flattenVehicle(gltf.scene);
+  if (geometry === undefined) return undefined;
 
   let found: Mesh | undefined;
   gltf.scene.traverse((node: Object3D) => {
     const mesh = node as Mesh;
-    if (found === undefined && mesh.isMesh === true) found = mesh;
+    if (mesh.isMesh !== true) return;
+    // The body carries the paint; a wheel would hand back tyre black.
+    if (found === undefined || mesh.name === 'body') found = mesh;
   });
   if (found === undefined) return undefined;
-
-  const geometry = found.geometry.clone();
-  geometry.applyMatrix4(found.matrixWorld);
 
   const bounds = new Box3().setFromBufferAttribute(geometry.getAttribute('position') as never);
   const length = bounds.max.z - bounds.min.z;
